@@ -21,13 +21,8 @@ jobs:
         if: ${{ !contains(github.event.head_commit.message, '[quick]') }}
         timeout-minutes: 25
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
-          S=$ANDROID_HOME/cmdline-tools/latest/bin; IMG="system-images;android-34;google_apis;x86_64"
-          yes | $S/sdkmanager --install "$IMG" emulator platform-tools >/dev/null
-          echo no | $S/avdmanager create avd -n t -k "$IMG" -d pixel_7 --force
-          export PATH=$ANDROID_HOME/platform-tools:$PATH
-          $ANDROID_HOME/emulator/emulator -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 > out/emulator.txt 2>&1 &
+          export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
+          ./scripts/start-emulator.sh
           ./scripts/emulator.sh
       - name: Keep the results
         if: always()
@@ -66,3 +61,18 @@ jobs:
           openssl x509 -in signing/cert.pem -pubkey -noout > "$K/pub.pem"; base64 -d rel/manifest.sig > "$K/sig"; openssl dgst -sha256 -verify "$K/pub.pem" -signature "$K/sig" rel/manifest.json
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs rel/dayline.apk
           gh release create "v$WEB_VERSION" rel/* --latest --title "Version $SHELL_V.$WEB_VERSION" --notes "Install dayline.apk once. After that the app updates itself."
+  update:
+    needs: release
+    if: ${{ !contains(github.event.head_commit.message, '[quick]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: An installed app updates itself
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          NEW=${{ github.run_number }}; OLD=$(gh release list --limit 20 --json tagName -q '.[].tagName' | tr -d v | sort -rn | awk -v n=$NEW '$1<n{print;exit}')
+          if [ -z "$OLD" ] || ! gh release view "v$NEW" >/dev/null 2>&1; then echo "No earlier release to update from"; exit 0; fi
+          gh release download "v$OLD" -p dayline.apk -O old.apk
+          export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
+          ./scripts/start-emulator.sh && ./scripts/update.sh "$OLD" "$NEW"

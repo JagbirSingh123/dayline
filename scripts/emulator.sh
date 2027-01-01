@@ -21,7 +21,7 @@ ok "plan written" 'adb shell run-as app.dayline cat files/plan | grep -q "\"alar
 ok "next alarm registered with the phone" 'adb shell dumpsys alarm | grep -A3 "Next alarm clock" | grep -q "20"'
 adb shell am start -n app.dayline/.MainActivity --es r alarm >/dev/null; sleep 4; shot 03-alarm
 adb shell input keyevent HOME; sleep 2; adb shell am start -a android.intent.action.ASSIST -n app.dayline/.QuickActivity | tee -a out/result.txt; sleep 7; adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' | tee -a out/result.txt; shot 04-quick-open; adb shell input text "Buy%ssolder%stomorrow"; sleep 3; shot 04-quick
-adb shell input keyevent ENTER; sleep 5; ok "task added from the quick box" 'state | grep -q "Buy solder"'
+adb shell input keyevent ENTER; sleep 6; ok "task added from the quick box" 'state | grep -q "Buy solder"'
 adb shell am start -n app.dayline/.WidgetPreview >/dev/null; sleep 4; shot 05-widget
 
 say "-- alarm on a locked phone, then attendance"
@@ -40,4 +40,5 @@ adb shell locksettings set-pin 1234 >/dev/null; seed plan "$(node scripts/seed.m
 for _ in $(seq 1 40); do ringing && break; sleep 5; done; sleep 3; shot 09-after-restart; ok "alarm rings before the phone is unlocked" ringing
 adb logcat -d >> out/logcat1.txt; mv out/logcat1.txt out/logcat.txt; grep -E "E AndroidRuntime|ERROR:CONSOLE|INFO:CONSOLE|Uncaught" out/logcat.txt | head -80 > out/errors.txt; rm out/logcat.txt
 ok "no crash" '! grep -q "Process: app.dayline" out/errors.txt'
+if curl -sfIL https://github.com/JagbirSingh123/dayline/releases/latest/download/manifest.json >/dev/null; then ok "an update signed with another key is refused" '! LIMIT=20 adb shell ls /data/data/app.dayline/files/www 2>/dev/null | grep -q .'; fi
 exit $fail

@@ -89,6 +89,7 @@ class Bridge(private val c: Context, private val host: Host?) {
     @JavascriptInterface fun calOpen(id: Double) = ui { try { it.startActivity(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(Events.CONTENT_URI, id.toLong()))) } catch (e: android.content.ActivityNotFoundException) { } }
 
     /* ---- small things ---- */
+    @JavascriptInterface fun keyboard() = ui { it.keyboard() }
     @JavascriptInterface fun speak(s: String) = ui { Speaker.say(c, s, false) }
     @JavascriptInterface fun hush() = ui { Speaker.stop() }
     @JavascriptInterface fun listen() = ui { it.listen() }

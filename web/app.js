@@ -215,7 +215,7 @@ function alarmSheet(a) {
 function setAlarm(a) { const n = { id: a.id || C.uid(), t: a.t, label: a.label || '', days: a.days || [], date: a.days?.length ? null : a.date || (a.t > C.hm(now()) ? today() : C.addDays(today(), 1)), on: true }; mutate(s => { const i = s.alarms.findIndex(x => x.id === n.id); if (i >= 0) s.alarms[i] = n; else s.alarms.push(n); }); return n; }
 
 /* ---------- add or ask ---------- */
-let heard = null;
+let heard = null, typing = null;
 function quick(pre = '') {
   let kind = null, text = pre, over = {}, said = '';
   const me = sheet('Add or ask', ({ close, box }) => {
@@ -247,9 +247,9 @@ function quick(pre = '') {
     };
     i.addEventListener('input', () => { text = i.value; over = {}; show(); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
     heard = t => { text = t; i.value = t; over = {}; show(); if (said) N.speak(said); };
-    setTimeout(() => i.focus(), 60); show();
+    const focus = () => { i.focus(); N.keyboard(); }; typing = focus; setTimeout(focus, 80); show();
     return [h('div.ask', null, i, h('button.ic', { 'aria-label': 'Speak', onclick: () => N.listen() }, ic('mic'))), out];
-  }, { onclose: () => { heard = null; } });
+  }, { onclose: () => { heard = typing = null; } });
 }
 
 /* ---------- settings, setup ---------- */
@@ -323,6 +323,7 @@ window.dayline = { on(name, data) {
   if (name === 'resume') refresh(); else if (name === 'changed') { load(); render(); }
   else if (name === 'perm') { loadCal(); plan(); render(); if (MODE === 'quick') for (const x of stack) x.draw(); }
   else if (name === 'back') { if (stack.length) stack[stack.length - 1].close(); else if (tab !== 'today') go('today'); else N.close(); }
+  else if (name === 'focus') { if (MODE === 'quick' && !document.activeElement?.matches('input,select,textarea')) typing?.(); else if (MODE === 'quick') N.keyboard(); }
   else if (name === 'heard') heard?.(String(data)); else if (name === 'route') route(data); else if (name === 'theme') theme();
   else if (name === 'exported') { mutate(s => { s.backup = today(); }); toast('Backup saved'); }
   else if (name === 'update') { if (data === 'apk') { update = true; render(); } else if (data === 'web') toast('Updated. Opens next time you start the app.'); else if (data === 'none') toast('You have the newest version'); else if (data === 'fail') toast('Could not check for updates'); }
