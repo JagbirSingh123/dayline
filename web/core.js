@@ -47,6 +47,8 @@ export const upgrade = s => {
   const f = fresh(); if (!s || typeof s !== 'object') return f;
   const o = { ...f, ...s, settings: { ...f.settings, ...(s.settings || {}) } }, kind = v => Array.isArray(v) ? 'a' : v === null ? 'n' : typeof v;
   for (const k of Object.keys(f)) if (['a', 'object'].includes(kind(f[k])) && kind(o[k]) !== kind(f[k])) o[k] = f[k]; // a damaged backup must not break the screens
+  for (const k of ['classes', 'tasks', 'notes', 'projects', 'alarms', 'notices', 'wakeLog']) o[k] = o[k].filter(x => kind(x) === 'object');
+  if (o.cal && !(kind(o.cal) === 'object' && kind(o.cal.days) === 'object' && typeof o.cal.start === 'string' && typeof o.cal.end === 'string')) o.cal = null;
   o.settings.wa = { ...f.settings.wa, ...(kind(o.settings.wa) === 'object' ? o.settings.wa : {}) };
   const live = o.projects.filter(p => !p.done); if (live.length && live.every(p => p.active === undefined)) live.sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).forEach((p, i) => { p.active = i < 3; });
   return o;
@@ -91,7 +93,7 @@ export function smartAlarm(s, date) {
   if (o === 'off') return { t: null, why: 'Turned off for this day' };
   if (o) return { t: o, why: 'You set this time' };
   const i = dayInfo(s, date), first = classesOn(s, date).find(c => !isOff(s, date, c));
-  const exam = s.tasks.filter(t => t.exam && !t.done && t.date === date && t.time && !(t.src && t.time < '07:00')).sort((a, b) => a.time < b.time ? -1 : 1)[0];
+  const exam = s.tasks.filter(t => t.exam && !t.done && t.date === date && t.time && !(t.src && !t.mine && t.time < '07:00')).sort((a, b) => a.time < b.time ? -1 : 1)[0];
   const start = [first && { t: first.s, n: subjName(s, first.code) }, exam && { t: exam.time, n: exam.title }].filter(Boolean).sort((a, b) => a.t < b.t ? -1 : 1)[0];
   if (start) return { t: fromMins(Math.max(0, mins(start.t) - st.lead)), why: `${dur(st.lead)} before ${start.n}` };
   const w = dow(date);
@@ -198,7 +200,7 @@ export function attendance(s, today) {
   for (const c of s.classes) get(c.code);
   for (const [k, v] of Object.entries(s.att)) { if (v === 'C') continue; const r = get(k.split('|')[2]); r.t++; if (v === 'P') r.p++; }
   if (s.cal) for (let d = today; d <= s.cal.end; d = addDays(d, 1)) for (const c of classesOn(s, d)) if (!s.att[attKey(d, c)]) get(c.code).left++;
-  const list = Object.values(by).map(r => ({ ...r, ...standing(r.p, r.t, r.left, min) })).sort((a, b) => a.code < b.code ? -1 : 1);
+  const list = Object.values(by).map(r => ({ ...r, ...standing(r.p, r.t, r.left, min), min: s.settings.min })).sort((a, b) => a.code < b.code ? -1 : 1);
   const p = list.reduce((a, r) => a + r.p, 0), t = list.reduce((a, r) => a + r.t, 0);
   return { list, p, t, pct: t ? p / t * 100 : null };
 }
@@ -216,7 +218,7 @@ export function attText(r) {
   if (r.pct === null) return 'Nothing marked yet';
   if (r.out) return 'Cannot reach the limit this semester';
   if (r.need) return `Attend the next ${r.need} to recover`;
-  return r.canMiss ? `You can miss the next ${r.canMiss}` : 'Missing the next one puts you below the limit';
+  return r.canMiss ? `You can miss the next ${r.canMiss}` : `Missing the next one drops you below ${r.min}%`;
 }
 /** Classes that are over and not marked, newest first, for the last n days. */
 export function unmarked(s, now, n = 14) {
@@ -303,7 +305,7 @@ export function buildPlan(s, now, cev = []) {
     if (st.quiet) { // vibrate from the first bell of a stretch to its last
       for (const { s: a, e: b } of runs) { if (ts(d, b) <= t0) continue; events.push({ at: ts(d, a), k: 'ring', mode: 'vibrate' }, { at: ts(d, b), k: 'ring', mode: 'normal' }); }
     }
-    for (const t of openTasks(s)) if (t.date === d && t.time) {
+    for (const t of openTasks(s)) if (t.date === d && t.time && !(t.src && !t.mine && t.time < '07:00')) {
       const at = ts(d, t.time) - (t.remind ? 0 : st.taskBefore * MIN);
       ev(at, { id: 'task-' + t.id, ch: 'task', title: t.title, text: t.remind ? 'Reminder' : `Due at ${fmt(t.time)}`, until: ts(d, '23:59'), actions: [['Done', { act: 'done', id: t.id }]] });
     }
@@ -386,6 +388,9 @@ export function parseQuick(raw, now) {
   let txt = ' ' + raw.trim().replace(/\s+/g, ' ') + ' ';
   const today = iso(now), r = { kind: 'task', title: '', date: null, time: null, end: null };
   const take = re => { const m = txt.match(re); if (m) txt = txt.slice(0, m.index) + ' ' + txt.slice(m.index + m[0].length); return m; };
+  // spoken sentences: "I have a high voltage assignment at 5 pm", "please add ..."
+  const lead = /^ (?:(?:ok|okay|hey|so|um|uh|and|also|please|can you|could you|kindly|add(?: that)?)[, ]+)*(?:(?:i|we) (?:have got to|have to|need to|want to|must|should|have got|have|got)|i've got to|i've got|i've|i'm having|there is|there's|put|schedule)(?: (?:an?|the|my|our|some))?(?= )/i;
+  take(lead);
   if (take(/^ (?:note|idea|remember that)[:\s]+/i)) { r.kind = 'note'; r.title = txt.trim(); return r; }
   if (take(/^ (?:please )?(?:(?:can you )?wake me(?: up)?|(?:set |add )?(?:an |a |my )?alarm|set (?:an |a )?alarm)\b/i)) r.kind = 'alarm';
   else if (take(/^ (?:add )?(?:an |a )?event[:\s]+/i) || /^ (?:add )?(?:a )?(?:meeting|meet|appointment|call with|dentist|doctor|interview|party)\b/i.test(txt)) r.kind = 'event';
@@ -423,7 +428,7 @@ export function parseQuick(raw, now) {
   delete r.soft; r.dated = !!r.date;
   if (!r.date && r.time) r.date = ts(today, r.time) > now.getTime() ? today : addDays(today, 1);
   if (r.kind === 'event') { r.date ||= today; }
-  const t = txt.replace(/\s+/g, ' ').replace(/\s+([,.!])/g, '$1').trim().replace(/^(?:to|for|on|at|by|that)\s+/i, '').replace(/[\s,]+(?:on|at|by|due|for|from|in|the)?\s*$/i, '').trim();
+  take(lead); const t = txt.replace(/\s+/g, ' ').replace(/\s+([,.!])/g, '$1').trim().replace(/^(?:to|for|on|at|by|that)\s+/i, '').replace(/[\s,]+(?:on|at|by|due|for|from|in|the)?\s*$/i, '').trim();
   r.title = t ? t[0].toUpperCase() + t.slice(1) : r.kind === 'alarm' ? 'Alarm' : '';
   if (r.kind === 'task' && /\b(exam|quiz|viva|mst|est|test|evaluation)\b/i.test(raw)) r.exam = true;
   return r;

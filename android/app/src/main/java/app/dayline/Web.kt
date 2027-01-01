@@ -58,15 +58,15 @@ fun dayView(c: Context, app: Context, version: Int, bridge: Bridge, gone: () -> 
 
 /** Recomputes the plan with the app closed: a hidden page that lives about a second. */
 object Headless {
-    private val h = Handler(Looper.getMainLooper()); private var next = ArrayList<() -> Unit>(); private var now = ArrayList<() -> Unit>(); private var view: WebView? = null; private var limit: Runnable? = null
+    private val h = Handler(Looper.getMainLooper()); private var next = ArrayList<() -> Unit>(); private var now = ArrayList<() -> Unit>(); private var view: WebView? = null; private var limit: Runnable? = null; private var run = 0; private var retried = false
     /** Each caller is told after the run that started after it asked, so nobody waits for more than two runs. */
     fun run(c: Context, then: () -> Unit) { val app = c.applicationContext; h.post { next += then; if (view == null) start(app) } }
     private fun start(app: Context) {
-        now = next; next = ArrayList()
+        now = next; next = ArrayList(); val mine = ++run
         if (!Store.unlocked(app)) { end(app); return }
-        try { view = dayView(app, app, Site.version(app), Bridge(app, null)) { h.post { end(app) } }.also { it.loadUrl("https://${Site.ORIGIN}/index.html?mode=headless") }; limit = Runnable { end(app) }.also { h.postDelayed(it, 4500) } } catch (e: RuntimeException) { end(app) }
+        try { view = dayView(app, app, Site.version(app), Bridge(app, null, mine)) { h.post { if (mine == run) end(app) } }.also { it.loadUrl("https://${Site.ORIGIN}/index.html?mode=headless") }; limit = Runnable { end(app); if (!retried && Store.inbox(app).length() > 0) { retried = true; run(app) {} } }.also { h.postDelayed(it, 4500) } } catch (e: RuntimeException) { end(app) }
     }
-    fun done(app: Context) { h.post { if (view != null) end(app) } }
+    fun done(app: Context, which: Int) { h.post { if (view != null && which == run) { retried = false; end(app) } } }
     private fun end(app: Context) { limit?.let(h::removeCallbacks); limit = null; view?.destroy(); view = null; val w = now; now = ArrayList(); w.forEach { it() }; if (next.isNotEmpty()) start(app) }
 }
 

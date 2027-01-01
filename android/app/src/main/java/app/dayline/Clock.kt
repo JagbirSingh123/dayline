@@ -32,7 +32,8 @@ object Clock {
 
     /** The next wake-up. Works before the first unlock. */
     @Synchronized fun arm(c: Context) {
-        val e = Store.early(c); val now = System.currentTimeMillis(); val f = e.getLong("fired", 0); val fired = if (f > now + 60_000) 0 else f // the clock was set back: the mark is from the future
+        val e = Store.early(c); val now = System.currentTimeMillis(); var fired = e.getLong("fired", 0)
+        if (fired > now + 60_000) { fired = now; e.edit().putLong("fired", now).apply() } // the clock was set back: repair the mark, or alarms would be skipped or repeat
         val list = try { JSONArray(e.getString("list", "[]")).objects() } catch (x: JSONException) { emptyList() }
         var best = list.filter { it.getLong("at") > fired && it.getLong("at") > now - LATE }.minByOrNull { it.getLong("at") }
         val sn = e.getString("again", null)?.let { try { JSONObject(it) } catch (x: JSONException) { null } }
@@ -92,9 +93,10 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val a = try { JSONObject(i.getStringExtra("a") ?: return) } catch (e: JSONException) { return }
         val e = Store.early(c); val ed = e.edit()
-        if (a.has("n")) ed.remove("again") else ed.putLong("fired", maxOf(e.getLong("fired", 0), a.getLong("at")))
+        if (a.has("n")) ed.remove("again") else { val f = e.getLong("fired", 0); val at = a.getLong("at"); ed.putLong("fired", if (f > System.currentTimeMillis() + 60_000) at else maxOf(f, at)) }
         ed.commit()
-        try { Clock.arm(c) } finally { c.startForegroundService(Intent(c, AlarmService::class.java).setAction("ring").putExtra("a", a.toString())) }
+        try { Clock.arm(c) } catch (x: RuntimeException) { /* ringing now matters more */ }
+        c.startForegroundService(Intent(c, AlarmService::class.java).setAction("ring").putExtra("a", a.toString()))
     }
 }
 

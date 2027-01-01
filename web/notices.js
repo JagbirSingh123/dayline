@@ -75,7 +75,7 @@ export function takeNotice(s, a, now) {
     const n = { id: uid(), ...x, g, from, text, at: now.getTime(), st: 'new' }; s.notices.push(n);
     if (trusted && x.sure && w.auto && room) acceptNotice(s, n.id, true);
   }
-  while (s.notices.length > 40) { const i = ['no', 'added', 'new'].map(st => s.notices.findIndex(n => n.st === st && (st !== 'new' || !w.people.includes(n.from)))).find(k => k >= 0) ?? 0; s.notices.splice(i, 1); }
+  while (s.notices.length > 40) { const old = now.getTime() - 864e5, i = [n => n.st === 'no', n => n.st === 'added' && n.at < old, n => n.st === 'new' && !w.people.includes(n.from), n => n.st === 'added'].map(f => s.notices.findIndex(f)).find(k => k >= 0) ?? 0; s.notices.splice(i, 1); }
 }
 export function acceptNotice(s, id, auto) {
   const n = s.notices.find(x => x.id === id); if (!n || n.st === 'added') return; n.st = 'added'; n.auto = !!auto;

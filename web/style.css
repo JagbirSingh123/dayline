@@ -85,3 +85,4 @@ nav button{flex:1;min-height:52px;display:flex;flex-direction:column;align-items
 .sw{background:var(--soft)}.sw::after{background:var(--card);box-shadow:none}.sw::before{content:"";position:absolute;inset:-7px 0}.sw.on{background:var(--acc)}.sw.on::after{background:var(--on)}
 h2 .link{min-height:44px;min-width:44px;margin:-12px 0;justify-content:flex-end}
 ::placeholder{color:var(--soft);opacity:1}.sheet:focus{outline:0}
+.chip{padding:8px 14px}.card select.in{min-width:150px;text-overflow:ellipsis}

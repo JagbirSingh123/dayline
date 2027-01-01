@@ -126,3 +126,16 @@ test('tapping done twice, and a damaged backup', () => {
   const s = C.fresh(); s.tasks.push({ id: 'a', title: 'x', date: '2027-01-05', repeat: 'daily', done: null }); C.applyInbox(s, [{ act: 'done', id: 'a' }, { act: 'done', id: 'a' }], TUE); eq(s.tasks.map(t => !!t.done), [true, false]);
   const u = C.upgrade({ tasks: [], classes: [], projects: 5, att: null, settings: { wa: 'x' } }); eq([u.projects, u.att, u.settings.wa.groups], [[], {}, []]); C.buildPlan(u, TUE);
 });
+test('broken entries in a backup', () => { const u = C.upgrade({ tasks: [null, 5, { id: 'a', title: 'x', date: null, done: null }], cal: {}, classes: ['x'], notices: [null] }); eq([u.tasks.length, u.cal, u.classes.length], [1, null, 0]); C.buildPlan(u, TUE); C.attendance(u, '2027-01-05'); });
+
+test('spoken sentences', () => {
+  eq(q('I have a high voltage assignment at 5 p.m.'), ['task', 'High voltage assignment', '2027-01-02', '17:00']);
+  const noon = new Date(2027, 0, 1, 12, 0), v = t => { const r = C.parseQuick(t, noon); return [r.kind, r.title, r.date, r.time, !!r.exam]; };
+  eq(v('I have a high voltage assignment at 5 p.m.'), ['task', 'High voltage assignment', '2027-01-01', '17:00', false]);
+  eq(v('please add I have a quiz on Monday at 10'), ['task', 'Quiz', '2027-01-04', '10:00', true]);
+  eq(v('okay so tomorrow I have to submit the DSA file by 3 p.m.'), ['task', 'Submit the DSA file', '2027-01-02', '15:00', false]);
+  eq(v('I have a meeting with Aman on Tuesday at 4 p.m.'), ['event', 'Meeting with Aman', '2027-01-05', '16:00', false]);
+  eq(v('I need to buy jumper wires'), ['task', 'Buy jumper wires', null, null, false]);
+  eq(v('we have an evaluation on 12th January at 11:30 a.m.'), ['task', 'Evaluation', '2027-01-12', '11:30', true]);
+  eq(v('wake me up at 6:30 tomorrow'), ['alarm', 'Alarm', '2027-01-02', '06:30', false]);
+});
