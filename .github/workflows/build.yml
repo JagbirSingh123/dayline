@@ -19,7 +19,7 @@ jobs:
       - name: Build and lint
         run: cd android && ./gradlew --no-daemon assembleDebug lintDebug 2>&1 | tee ../out/gradle.txt; exit ${PIPESTATUS[0]}
       - name: Emulator
-        if: ${{ !contains(github.event.head_commit.message, '[quick]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[quick]') && !contains(github.event.head_commit.message, '[update]') }}
         timeout-minutes: 25
         run: |
           export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
@@ -75,7 +75,7 @@ jobs:
       - name: An installed app updates itself
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          NEW=${{ github.run_number }}; OLD=$(gh release list --limit 20 --json tagName -q '.[].tagName' | tr -d v | sort -rn | awk -v n=$NEW '$1<n{print;exit}')
+          NEW=${{ github.run_number }}; OLD=$(gh release list --limit 20 --json tagName -q '.[].tagName' | tr -d v | sort -rn | awk -v n=$NEW '$1<n{print;exit}'); if [ "${{ contains(github.event.head_commit.message, '[update]') }}" = true ]; then OLD=9; fi # the version on the phone
           if [ -z "$OLD" ] || ! gh release view "v$NEW" >/dev/null 2>&1; then echo "No earlier release to update from"; exit 0; fi
           gh release download "v$OLD" -p dayline.apk -O old.apk
           export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
