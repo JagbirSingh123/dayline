@@ -390,7 +390,7 @@ export function parseQuick(raw, now) {
   const take = re => { const m = txt.match(re); if (m) txt = txt.slice(0, m.index) + ' ' + txt.slice(m.index + m[0].length); return m; };
   // spoken sentences: "I have a high voltage assignment at 5 pm", "please add ..."
   const lead = /^ (?:(?:ok|okay|hey|so|um|uh|and|also|please|can you|could you|kindly|add(?: that)?)[, ]+)*(?:(?:i|we) (?:have got to|have to|need to|want to|must|should|have got|have|got)|i've got to|i've got|i've|i'm having|there is|there's|put|schedule)(?: (?:an?|the|my|our|some))?(?= )/i;
-  take(lead);
+  if (take(lead)) txt = txt.replace(/\s+/g, ' ');
   if (take(/^ (?:note|idea|remember that)[:\s]+/i)) { r.kind = 'note'; r.title = txt.trim(); return r; }
   if (take(/^ (?:please )?(?:(?:can you )?wake me(?: up)?|(?:set |add )?(?:an |a |my )?alarm|set (?:an |a )?alarm)\b/i)) r.kind = 'alarm';
   else if (take(/^ (?:add )?(?:an |a )?event[:\s]+/i) || /^ (?:add )?(?:a )?(?:meeting|meet|appointment|call with|dentist|doctor|interview|party)\b/i.test(txt)) r.kind = 'event';
