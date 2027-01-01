@@ -101,7 +101,7 @@ class AlarmActivity : Activity() {
     private fun px(v: Int) = (v * d).toInt()
     private val face by lazy { resources.getFont(R.font.hanken) }
     private fun text(s: String, sp: Float, w: Int, color: Int) = TextView(this).apply { text = s; textSize = sp; typeface = face; fontVariationSettings = "'wght' $w"; setTextColor(getColor(color)) }
-    private fun button(s: String, bg: Int, ink: Int, go: () -> Unit) = text(s, 18f, 650, ink).apply { gravity = Gravity.CENTER; minHeight = px(64); setPadding(px(20), 0, px(20), 0); background = GradientDrawable().apply { setColor(getColor(bg)); cornerRadius = px(32).toFloat() }; isClickable = true; isFocusable = true; setOnClickListener { go() } }
+    private fun button(s: String, bg: Int, ink: Int, go: () -> Unit) = text(s, 18f, 650, ink).apply { gravity = Gravity.CENTER; minHeight = px(64); setPadding(px(20), 0, px(20), 0); background = GradientDrawable().apply { setColor(getColor(bg)); cornerRadius = px(32).toFloat() }; isClickable = true; isFocusable = true; defaultFocusHighlightEnabled = false; setOnClickListener { go() } }
     private fun lp(w: Int = MATCH_PARENT, ht: Int = WRAP_CONTENT, weight: Float = 0f, top: Int = 0) = LinearLayout.LayoutParams(w, ht, weight).apply { topMargin = px(top) }
 
     override fun onCreate(b: Bundle?) { super.onCreate(b); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); AlarmService.onChange = ::update; update() }

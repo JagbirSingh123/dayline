@@ -240,10 +240,10 @@ function quick(pre = '') {
     const show = () => {
       said = kind ? '' : S.settings.lock && MODE === 'quick' ? '' : C.answer(text, S, now(), visible()) || ''; const p = cur(), T = today();
       if (said) { out.replaceChildren(h('div.ans', null, said), h('div.btns', null, h('button.btn.alt', { onclick: () => { kind = 'task'; show(); } }, 'Save as a task'), h('button.btn', { onclick: () => N.speak(said) }, ic('vol'), 'Read out'))); return; }
-      out.replaceChildren(chips([['task', 'Task'], ['event', 'Event'], ['alarm', 'Alarm'], ['note', 'Note']], p.kind, k => { kind = k; show(); }),
+      out.replaceChildren(...[chips([['task', 'Task'], ['event', 'Event'], ['alarm', 'Alarm'], ['note', 'Note']], p.kind, k => { kind = k; show(); }),
         text.trim() ? h('div.ans', null, h('div.b', null, p.title || '…'), h('div.sub.sm', null, p.kind === 'note' ? 'Note' : [p.date ? C.relDay(p.date, T) : p.kind === 'alarm' && p.time ? (p.time > C.hm(now()) ? 'Today' : 'Tomorrow') : 'No date', p.time ? C.fmt(p.time) + (p.end ? ` to ${C.fmt(p.end)}` : '') : '', p.exam && p.kind === 'task' ? 'exam' : '', p.kind === 'event' ? 'Google Calendar' : ''].filter(Boolean).join(', '))) : h('div.sub.sm.mt', null, 'You can also ask: “Can I skip UEE610?”, “When am I free tomorrow?”, “Next holiday?”'),
         text.trim() && p.kind !== 'note' ? h('div.chips.mt', null, [['Today', T], ['Tomorrow', C.addDays(T, 1)], [C.DOW[C.dow(C.addDays(T, 7))].slice(0, 3) + ' next week', C.addDays(T, 7)]].map(([n, d]) => h('button.chip', { cls: p.date === d ? 'on' : '', onclick: () => { over.date = d; show(); } }, n))) : null,
-        h('div.btns', null, h('button.btn', { onclick: save, disabled: !text.trim() }, p.kind === 'event' ? 'Next' : 'Save')));
+        h('div.btns', null, h('button.btn', { onclick: save, disabled: !text.trim() }, p.kind === 'event' ? 'Next' : 'Save'))].filter(Boolean));
     };
     i.addEventListener('input', () => { text = i.value; over = {}; show(); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
     heard = t => { text = t; i.value = t; over = {}; show(); if (said) N.speak(said); };
