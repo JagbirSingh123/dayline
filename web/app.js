@@ -44,7 +44,7 @@ function takeInbox() {
 }
 function loadCal() { try { info = JSON.parse(N.info()); const t = C.ts(today()); cev = info.cal ? JSON.parse(N.calEvents(t - 35 * 864e5, t + 100 * 864e5)) : []; } catch { cev = []; } }
 // the version on screen; a newer one may already be on the phone, waiting for the next start
-let RUN = 0; const waiting = () => info.web > RUN;
+let RUN = 0, hushed = false; const waiting = () => info.web > RUN;
 const visible = () => cev.filter(e => !S.settings.hidden.includes(e.cal));
 
 /* ---------- bits ---------- */
@@ -383,7 +383,7 @@ function settings() {
       h('h2', null, 'WhatsApp'), card(row('Class group messages', st.wa.on ? st.wa.groups.length ? st.wa.groups.join(', ') : 'Choose your group' : 'Turn dates in messages into tasks', { b: false, r: ic('right'), onclick: chatSheet })),
       cals.length ? [h('h2', null, 'Google Calendar'), card(pick('calId', 'Add events to', cals.filter(c => c.write).map(c => [c.id, c.name]), 1), cals.map(c => row(c.name, c.acc === c.name ? null : c.acc, { b: false, r: sw(!st.hidden.includes(c.id), c.name, () => set('hidden', st.hidden.includes(c.id) ? st.hidden.filter(x => x !== c.id) : [...st.hidden, c.id])) })))] : null,
       h('h2', null, 'Privacy and backup'), card(info.bio ? T('lock', 'Lock with fingerprint', 'Also hides the app in recent apps') : null, row('Save a backup', S.backup ? `Last saved ${stale ? C.plural(stale, 'day') + ' ago' : 'today'}. Not encrypted` : 'A file with all your data. Not encrypted', { b: false, r: h('button.chip', { onclick: () => N.exportFile(`dayline-${today()}.json`, JSON.stringify({ app: 'dayline', state: S })) }, 'Save') }), row('Restore a backup', null, { b: false, r: h('button.chip', { onclick: restore }, 'Open') })),
-      h('h2', null, 'App'), card(pick('theme', 'Appearance', [['auto', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']]), row('Permissions', null, { b: false, r: ic('right'), onclick: permSheet }), row('Focus timer', null, { b: false, r: ic('right'), onclick: () => focusSheet() }), row('Check for updates', waiting() ? `Version ${info.shell}.${RUN}. ${info.shell}.${info.web} starts when you reopen the app` : `Version ${info.shell}.${RUN}`, { b: false, r: ic('right'), onclick: () => { toast('Checking'); N.checkUpdate(); } }))];
+      h('h2', null, 'App'), card(pick('theme', 'Appearance', [['auto', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']]), row('Permissions', null, { b: false, r: ic('right'), onclick: permSheet }), row('Focus timer', null, { b: false, r: ic('right'), onclick: () => focusSheet() }), row('Check for updates', waiting() ? `Version ${info.shell}.${RUN}. ${info.shell}.${info.web} starts when you reopen the app` : `Version ${info.shell}.${RUN}`, { b: false, r: ic('right'), onclick: () => { hushed = false; toast('Checking'); N.checkUpdate(); } }))];
   }, { full: true });
 }
 function setup() {
@@ -416,11 +416,11 @@ window.dayline = { on(name, data) {
   else if (name === 'focus') { if (MODE === 'quick' && !document.activeElement?.matches('input,select,textarea')) typing?.(); else if (MODE === 'quick') N.keyboard(); }
   else if (name === 'heard') heard?.(String(data)); else if (name === 'route') route(data); else if (name === 'theme') theme();
   else if (name === 'exported') { mutate(s => { s.backup = today(); }); toast('Backup saved'); }
-  else if (name === 'update') { if (data === 'apk') { update = true; render(); } else if (data === 'web' || data === 'none') { loadCal(); if (waiting()) { render(); toast(`Version ${info.shell}.${info.web} is ready. Close the app and open it again.`, () => N.close(), 'Close'); } else toast('You have the newest version'); } else if (data === 'fail') toast('Could not check for updates'); }
+  else if (name === 'update') { const silent = hushed; hushed = false; if (data === 'apk') { update = true; render(); } else if (data === 'web' || data === 'none') { loadCal(); if (waiting()) { render(); toast(`Version ${info.shell}.${info.web} is ready. Close the app and open it again.`, () => N.close(), 'Close'); } else if (!silent) toast('You have the newest version'); } else if (data === 'fail' && !silent) toast('Could not check for updates'); }
 } };
 
 load(); loadCal(); RUN = info.web; theme();
 if (MODE === 'headless') { if (!takeInbox()) mutate(s => C.tidy(s, now()), true); pushPlan(); N.done(); }
 else if (MODE === 'quick') { document.body.classList.add('quick'); quick(); if (Q.get('mic')) N.listen(); }
-else { document.addEventListener('visibilitychange', () => { if (document.hidden && planTimer) pushPlan(); }); takeInbox(); render(); plan(); for (const t of [4000, 15000]) setTimeout(pushPlan, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
+else { document.addEventListener('visibilitychange', () => { if (document.hidden && planTimer) pushPlan(); }); takeInbox(); render(); plan(); setTimeout(() => { hushed = true; N.checkUpdate(); }, 2500); /* the phone side may have told about an update before this page could listen */ for (const t of [4000, 15000]) setTimeout(pushPlan, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
 N.ready();

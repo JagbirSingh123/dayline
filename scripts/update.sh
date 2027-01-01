@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the previous release and checks that it takes the newest screens by itself. usage: update.sh PREVIOUS NEWEST
 set -u; ADB=$(command -v adb); adb(){ timeout 60 "$ADB" "$@"; }
-for _ in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done; sleep 12
+for _ in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done; sleep 120 # a new emulator first updates Google Play services, which restarts other apps
 adb root >/dev/null; sleep 6; adb install -r -g old.apk; D=/data/data/app.dayline
 adb shell am start -W -n app.dayline/.MainActivity >/dev/null; sleep 30; adb shell ls $D/files/www
 have(){ adb shell dumpsys package app.dayline | grep -m1 -oE "versionCode=[0-9]+" | cut -d= -f2; }
