@@ -309,7 +309,7 @@ function quick(pre = '') {
     /** After speaking: add it at once and show what was added, with a way back. Unclear sentences stay in the box. */
     const auto = () => {
       const p = cur(), T = today(); let head = p.title, where;
-      if (/^\W*(?:please )?(?:cancel|delete|remove)\b/i.test(text) || C.answer(text, S, now(), visible())) return;
+      if (/^\W*(?:please )?(?:cancel|delete|remove)\b|\b(?:postpone\w*|prepone\w*|resched\w*)\b/i.test(text) || C.answer(text, S, now(), visible())) return;
       if (p.kind === 'event') {
         if (/\b(cancel\w*|submi\w+|notes?|prep\w*|by|postpone\w*|prepone\w*|resched\w*|shifted|moved)\b/i.test(text)) return; // perhaps not an event at all: leave it to the person
         const to = info.cal ? JSON.parse(N.calList()).filter(c => c.write) : []; if (!to.length || !p.title || !p.time) return;

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the test build on an emulator and checks what only a phone can show. Results go to out/.
 set -u; ADB=$(command -v adb); adb(){ timeout "${LIMIT:-40}" "$ADB" "$@"; }
-export TZ=Asia/Kolkata; mkdir -p out; fail=0
+# the made-up classes must not cross midnight, so late in India the test uses another zone
+H=$((10#$(TZ=Asia/Kolkata date +%H))); if [ $H -ge 20 ] || [ $H -lt 5 ]; then export TZ=America/New_York; else export TZ=Asia/Kolkata; fi; mkdir -p out; fail=0
 shot(){ adb exec-out screencap -p > "out/$1.png"; }
 say(){ echo "$1" | tee -a out/result.txt; }
 ok(){ if eval "$2"; then say "PASS  $1"; else say "FAIL  $1"; fail=1; fi; }
@@ -12,7 +13,7 @@ tap(){ for _ in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/u.xml >/dev/nul
 
 booted(){ for _ in $(seq 1 "$1"); do [ "$(LIMIT=8 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0; sleep 4; done; return 1; }
 booted 90 || { say 'FAIL  the emulator did not start'; "$ADB" devices | tee -a out/result.txt; exit 1; }; sleep 15; say "started after ${SECONDS}s"
-adb root >/dev/null; sleep 5; booted 20; adb shell setprop persist.sys.timezone Asia/Kolkata; adb shell settings put global stay_on_while_plugged_in 0; adb logcat -c
+adb root >/dev/null; sleep 5; booted 20; adb shell setprop persist.sys.timezone $TZ; adb shell settings put global stay_on_while_plugged_in 0; adb logcat -c
 LIMIT=180 adb install -r -g android/app/build/outputs/apk/debug/app-debug.apk; adb shell dumpsys deviceidle whitelist +app.dayline >/dev/null
 adb shell am start -W -n app.dayline/.MainActivity; sleep 12; shot 01-setup
 held(){ adb shell dumpsys alarm > out/al.txt; sed -n '/pending alarms/,/Removal history/p' out/al.txt | grep -q "app.dayline/.AlarmReceiver"; }

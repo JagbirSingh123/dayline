@@ -64,7 +64,7 @@ object Headless {
     private fun start(app: Context) {
         now = next; next = ArrayList(); val mine = ++run; since = android.os.SystemClock.elapsedRealtime()
         if (!Store.unlocked(app)) { end(app); return }
-        try { view = dayView(app, app, Site.version(app), Bridge(app, null, mine)) { h.post { if (mine == run) end(app) } }.also { it.loadUrl("https://${Site.ORIGIN}/index.html?mode=headless") }; limit = Runnable { if (BuildConfig.DEBUG) android.util.Log.i("Dayline", "hidden page timed out"); end(app); if (!retried && Store.inbox(app).length() > 0) { retried = true; run(app) {} } }.also { h.postDelayed(it, 4500) } } catch (e: RuntimeException) { end(app) }
+        try { view = dayView(app, app, Site.version(app), Bridge(app, null, mine)) { h.post { if (mine == run) end(app) } }.also { it.loadUrl("https://${Site.ORIGIN}/index.html?mode=headless") }; limit = Runnable { if (BuildConfig.DEBUG) android.util.Log.i("Dayline", "hidden page timed out"); end(app); if (!retried && Store.inbox(app).length() > 0) { retried = true; Clock.messages(app) } }.also { h.postDelayed(it, 4000) } } catch (e: RuntimeException) { end(app) }
     }
     fun done(app: Context, which: Int) { h.post { if (view != null && which == run) { retried = false; if (BuildConfig.DEBUG) android.util.Log.i("Dayline", "hidden page took ${android.os.SystemClock.elapsedRealtime() - since} ms"); end(app) } } }
     private fun end(app: Context) { limit?.let(h::removeCallbacks); limit = null; view?.destroy(); view = null; val w = now; now = ArrayList(); w.forEach { it() }; if (next.isNotEmpty()) start(app) }
