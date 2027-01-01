@@ -39,11 +39,13 @@ function pushPlan() { clearTimeout(planTimer); planTimer = 0; N.setPlan(JSON.str
 function plan() { clearTimeout(planTimer); if (MODE === 'app') planTimer = setTimeout(pushPlan, 200); else pushPlan(); }
 function takeInbox() { const a = JSON.parse(N.inbox()); if (!a.length) return false; mutate(s => { C.applyInbox(s, a, now()); C.tidy(s, now()); }, true); N.clearInbox(a.length); return true; }
 function loadCal() { try { info = JSON.parse(N.info()); const t = C.ts(today()); cev = info.cal ? JSON.parse(N.calEvents(t - 35 * 864e5, t + 100 * 864e5)) : []; } catch { cev = []; } }
+// the version on screen; a newer one may already be on the phone, waiting for the next start
+let RUN = 0; const waiting = () => info.web > RUN;
 const visible = () => cev.filter(e => !S.settings.hidden.includes(e.cal));
 
 /* ---------- bits ---------- */
 let toastT;
-function toast(msg, undo) { clearTimeout(toastT); const b = h('div', null, h('span', null, msg), undo ? h('button.', { onclick: () => { $('#toast').replaceChildren(); undo(); } }, 'Undo') : h('span')); $('#toast').replaceChildren(b); toastT = setTimeout(() => $('#toast').replaceChildren(), undo ? 6000 : 3000); }
+function toast(msg, undo, label = 'Undo') { clearTimeout(toastT); const b = h('div', null, h('span', null, msg), undo ? h('button.', { onclick: () => { $('#toast').replaceChildren(); undo(); } }, label) : h('span')); $('#toast').replaceChildren(b); toastT = setTimeout(() => $('#toast').replaceChildren(), undo ? 6000 : 3000); }
 const undoable = (msg, fn) => { load(); const before = JSON.stringify(S); mutate(fn); toast(msg, () => mutate(s => { const o = JSON.parse(before); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, o); })); };
 const row = (t, sub, o = {}) => h(o.onclick ? 'button.row' : 'div.row', { onclick: o.onclick, cls: o.cls }, o.pre, h('div.grow', null, h('div.t', { cls: o.b === false ? '' : 'b' }, t), sub ? h('div.sub.sm', { cls: o.sc }, sub) : null), o.r === undefined ? null : h('div.r', null, o.r));
 const card = (...k) => h('div.card', null, ...k);
@@ -88,6 +90,7 @@ function pToday() {
   const line = timeline(d), tm = C.addDays(d, 1), nextC = C.classesOn(S, tm);
   return [h('div.top', null, h('div', null, h('h1', null, C.DOW[C.dow(d)]), h('div.sub', null, `${+d.slice(8)} ${C.MON[+d.slice(5, 7) - 1]}`)), h('div', { css: { display: 'flex', gap: '12px' } }, h('button.wake', { onclick: () => go('alarm') }, ic('bell'), a ? (a.date === d || a.date === tm ? C.fmt(a.t) : `${C.DOW[C.dow(a.date)].slice(0, 3)} ${C.fmtShort(a.t)}`) : 'Off'), h('button.ic', { 'aria-label': 'Settings', onclick: settings }, ic('gear')))),
     update ? h('button.bar', { onclick: () => N.installUpdate() }, h('div.grow', null, h('div.b', null, 'Update ready'), h('div.sm.sub', null, 'Your data stays as it is')), h('span.link', null, 'Update')) : null,
+    waiting() && !update ? h('button.bar', { onclick: () => N.close() }, h('div.grow', null, h('div.b', null, `Version ${info.shell}.${info.web} is ready`), h('div.sm.sub', null, 'Close the app and open it again')), h('span.link', null, 'Close')) : null,
     miss.length ? h('button.bar.w', { onclick: permSheet }, h('div.grow', null, h('div.b', null, 'The alarm needs a permission'), h('div.sm.sub', null, miss.map(x => x[1]).join(', '))), h('span.link', null, 'Fix')) : null,
     dayBanner(d), allDay(d), line || (C.dayLabel(C.dayInfo(S, d)) ? null : h('div.card.empty', null, S.classes.length ? 'No classes today.' : 'No timetable yet. Add it in Settings.')),
     h('h2', null, 'Tasks', h('button.link', { onclick: () => quick() }, 'Add')), tk.length ? card(tk.map(t => taskRow(t, d))) : h('div.card.empty', null, 'Nothing due today.'),
@@ -293,7 +296,7 @@ function settings() {
       h('h2', null, 'Reminders'), card(time('evening', 'Evening summary', 'Tomorrow’s classes, tasks and alarm'), T('bedtime', 'Bedtime reminder', 'Based on tomorrow’s alarm'), st.bedtime ? pick('sleepHrs', 'Sleep', [6, 6.5, 7, 7.5, 8, 8.5, 9].map(x => [x, x + ' hours']), 1) : null, pick('classAlert', 'Before class', [[0, 'Off'], [5, '5 min'], [10, '10 min'], [15, '15 min']], 1), T('attAsk', 'Ask about attendance', 'After each class'), T('quiet', 'Vibrate during class', 'Stays on between back-to-back classes. Alarms still ring'), pick('taskBefore', 'Before a task is due', [[15, '15 min'], [30, '30 min'], [60, '1 hour'], [120, '2 hours']], 1), pick('nudge', 'Quiet projects', [[0, 'Off'], [5, '5 days'], [7, '1 week'], [14, '2 weeks']], 1)),
       cals.length ? [h('h2', null, 'Google Calendar'), card(pick('calId', 'Add events to', cals.filter(c => c.write).map(c => [c.id, c.name]), 1), cals.map(c => row(c.name, c.acc === c.name ? null : c.acc, { b: false, r: sw(!st.hidden.includes(c.id), c.name, () => set('hidden', st.hidden.includes(c.id) ? st.hidden.filter(x => x !== c.id) : [...st.hidden, c.id])) })))] : null,
       h('h2', null, 'Privacy and backup'), card(info.bio ? T('lock', 'Lock with fingerprint', 'Also hides the app in recent apps') : null, row('Save a backup', S.backup ? `Last saved ${stale ? C.plural(stale, 'day') + ' ago' : 'today'}. Not encrypted` : 'A file with all your data. Not encrypted', { b: false, r: h('button.chip', { onclick: () => N.exportFile(`dayline-${today()}.json`, JSON.stringify({ app: 'dayline', state: S })) }, 'Save') }), row('Restore a backup', null, { b: false, r: h('button.chip', { onclick: restore }, 'Open') })),
-      h('h2', null, 'App'), card(pick('theme', 'Appearance', [['auto', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']]), row('Permissions', null, { b: false, r: ic('right'), onclick: permSheet }), row('Focus timer', null, { b: false, r: ic('right'), onclick: () => focusSheet() }), row('Check for updates', `Version ${info.shell}.${info.web}`, { b: false, r: ic('right'), onclick: () => { toast('Checking'); N.checkUpdate(); } }))];
+      h('h2', null, 'App'), card(pick('theme', 'Appearance', [['auto', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']]), row('Permissions', null, { b: false, r: ic('right'), onclick: permSheet }), row('Focus timer', null, { b: false, r: ic('right'), onclick: () => focusSheet() }), row('Check for updates', waiting() ? `Version ${info.shell}.${RUN}. ${info.shell}.${info.web} starts when you reopen the app` : `Version ${info.shell}.${RUN}`, { b: false, r: ic('right'), onclick: () => { toast('Checking'); N.checkUpdate(); } }))];
   }, { full: true });
 }
 function setup() {
@@ -326,10 +329,10 @@ window.dayline = { on(name, data) {
   else if (name === 'focus') { if (MODE === 'quick' && !document.activeElement?.matches('input,select,textarea')) typing?.(); else if (MODE === 'quick') N.keyboard(); }
   else if (name === 'heard') heard?.(String(data)); else if (name === 'route') route(data); else if (name === 'theme') theme();
   else if (name === 'exported') { mutate(s => { s.backup = today(); }); toast('Backup saved'); }
-  else if (name === 'update') { if (data === 'apk') { update = true; render(); } else if (data === 'web') toast('Updated. Opens next time you start the app.'); else if (data === 'none') toast('You have the newest version'); else if (data === 'fail') toast('Could not check for updates'); }
+  else if (name === 'update') { if (data === 'apk') { update = true; render(); } else if (data === 'web' || data === 'none') { loadCal(); if (waiting()) { render(); toast(`Version ${info.shell}.${info.web} is ready. Close the app and open it again.`, () => N.close(), 'Close'); } else toast('You have the newest version'); } else if (data === 'fail') toast('Could not check for updates'); }
 } };
 
-load(); loadCal(); theme();
+load(); loadCal(); RUN = info.web; theme();
 if (MODE === 'headless') { takeInbox(); mutate(s => C.tidy(s, now()), true); pushPlan(); N.done(); }
 else if (MODE === 'quick') { document.body.classList.add('quick'); quick(); if (Q.get('mic')) N.listen(); }
 else { takeInbox(); render(); plan(); for (const t of [4000, 15000]) setTimeout(() => { load(); pushPlan(); }, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
