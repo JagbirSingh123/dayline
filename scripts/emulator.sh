@@ -47,18 +47,19 @@ M=$(( 10#$(date +%H)*60 + 10#$(date +%M) + 2 )); E0=$(( $(date +%s)/60*60 + 120 
 seed state "$(node scripts/seed.mjs rowoff $((M-1)))"; sleep 9; ok "sound comes back when the class under way is marked not held ($A, then $(mode))" '[ "$A" = VIBRATE ] && [ "$(mode)" = NORMAL ]'
 
 say "-- class group messages"
-seed state "$(node scripts/seed.mjs chat)"; sleep 6; seed chat '"EE 2Z11"'; sleep 2
+adb shell input keyevent HOME; seed state "$(node scripts/seed.mjs chat)"; sleep 6; seed chat '"EE 2Z11"'; sleep 2
 adb shell cmd notification allow_listener app.dayline/app.dayline.MessageListener; sleep 4
 post(){ seed say "'$1|$2|$3'"; sleep 1; }
-post 'EE 2Z11' 'Riya CR' 'Submit EEE216 lab report by 28 January' 1; post 'Family' 'Riya CR' 'Pay the fees by 27 January' 2; post 'EE 2Z11' 'Aman' 'EEE210 quiz on 29 January' 3; post '' 'Riya CR' 'Submit private thing by 28 January'; post 'EE 2Z11 (4 messages)' 'Riya CR' 'EEE250 file submission on 30 January'; post 'EE 2Z11' 'Aman' 'We won 3-0 and CGPA 8.0 is needed' 4; sleep 16
+adb shell input keyevent SLEEP; sleep 3
+post 'EE 2Z11' 'Riya CR' 'Submit EEE216 lab report by 28 January' 1; post 'Family' 'Riya CR' 'Pay the fees by 27 January' 2; post 'EE 2Z11' 'Aman' 'EEE210 quiz on 29 January' 3; post '' 'Riya CR' 'Submit private thing by 28 January'; post 'EE 2Z11 (4 messages)' 'Riya CR' 'EEE250 file submission on 30 January'; post 'EE 2Z11' 'Aman' 'We won 3-0 and CGPA 8.0 is needed' 4; sleep 20
 ok "message from the representative became a task" 'state | grep -q "\"title\":\"Submit EEE216 lab report\""'
 ok "a count in the group name does not matter" 'state | grep -q "EEE250 file submission"'
 ok "private chats are ignored" '! state | grep -q "private thing" && ! adb shell run-as app.dayline cat shared_prefs/app.xml | grep -q "private thing"'
 ok "the app still runs after an odd message" 'state | grep -q "\"notices\""'
 ok "message from somebody else waits" 'state | grep -q "\"st\":\"new\""'
 ok "another group was never stored" '! state | grep -q "Pay the fees" && ! adb shell run-as app.dayline cat files/inbox | grep -q "Pay the fees"'
-{ echo "-- listeners"; adb shell dumpsys notification | grep -A12 -iE "live notification listeners|MessageListener" | head -40; echo "-- posted"; adb shell dumpsys notification --noredact | grep -iE "conversationTitle|android.messages|isGroupConversation|pkg=com.android.shell" | head -20; echo "-- prefs"; adb shell run-as app.dayline cat shared_prefs/app.xml; echo "-- inbox"; adb shell run-as app.dayline cat files/inbox; echo; adb logcat -d | grep -iE "MessageListener|dayline.*(exception|error)" | tail -20; } >> out/msg.txt 2>&1
-adb shell cmd statusbar expand-notifications; sleep 2; shot 10-messages; adb shell cmd statusbar collapse
+{ echo "-- listeners"; adb shell dumpsys notification | grep -A12 -iE "live notification listeners|MessageListener" | head -40; echo "-- posted"; adb shell dumpsys notification --noredact | grep -iE "conversationTitle|android.messages|isGroupConversation|pkg=com.android.shell" | head -20; echo "-- prefs"; adb shell run-as app.dayline cat shared_prefs/app.xml; echo "-- inbox"; adb shell run-as app.dayline cat files/inbox; echo; adb logcat -d | grep -iE "hidden page|MessageListener|dayline.*(exception|error)" | tail -20; } >> out/msg.txt 2>&1
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell cmd statusbar expand-notifications; sleep 2; shot 10-messages; adb shell cmd statusbar collapse
 
 say "-- snooze"
 seed plan "$(node scripts/seed.mjs plan 15 99999)"; adb shell input keyevent SLEEP; sleep 22; tap "Snooze 5 minutes"; sleep 3; ok "snoozed" '! ringing'; ok "snooze registered" 'adb shell dumpsys alarm | grep -q "app.dayline"'

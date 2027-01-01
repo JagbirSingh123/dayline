@@ -57,10 +57,18 @@ object Clock {
         prefs.edit().putLong("tick", now).apply()
         Widget.draw(c)
         val am = c.getSystemService(AlarmManager::class.java)
-        ev.map { it.getLong("at") }.filter { it > now }.minOrNull().let { at -> val pi = PendingIntent.getBroadcast(c, 3, Intent(c, TickReceiver::class.java).setAction("tick"), FLAGS); if (at != null) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) else am.cancel(pi) }
+        ev.map { it.getLong("at") }.filter { it > now }.minOrNull().let { at -> val pi = tickIntent(c, 13, "tick"); if (at != null) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) else am.cancel(pi) }
         // the widget alone never wakes the phone
         p.list("widget").map { it.getLong("at") }.filter { it > now }.minOrNull()?.let { am.set(AlarmManager.RTC, it, PendingIntent.getBroadcast(c, 4, Intent(c, TickReceiver::class.java).setAction("widget"), FLAGS)) }
         return refresh
+    }
+
+    /** Foreground broadcasts: with the screen off, Android would otherwise give the hidden page too little time to finish. */
+    private fun tickIntent(c: Context, code: Int, what: String) = PendingIntent.getBroadcast(c, code, Intent(c, TickReceiver::class.java).setAction(what).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), FLAGS)
+    /** Class group messages wait here: a burst is handled once, and never more than once a minute. */
+    fun messages(c: Context) {
+        val now = System.currentTimeMillis(); val last = Store.prefs(c).getLong("waRun", 0).let { if (it > now) 0 else it }
+        c.getSystemService(AlarmManager::class.java).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(now + 4_000, last + 60_000), tickIntent(c, 15, "messages"))
     }
 
     private fun ring(c: Context, mode: String) {
@@ -101,7 +109,9 @@ class AlarmReceiver : BroadcastReceiver() {
 }
 
 class TickReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { if (Clock.tick(c)) { val r = goAsync(); Headless.run(c) { r.finish() } } }
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action == "messages") { Store.prefs(c).edit().putLong("waRun", System.currentTimeMillis()).apply(); val r = goAsync(); Headless.run(c) { r.finish() }; return }
+        if (Clock.tick(c)) { val r = goAsync(); Headless.run(c) { r.finish() } } }
 }
 
 /** A button in a notification or a tick in the widget. */

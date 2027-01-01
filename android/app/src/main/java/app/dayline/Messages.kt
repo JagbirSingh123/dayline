@@ -2,8 +2,6 @@ package app.dayline
 
 import android.app.Notification
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
@@ -16,11 +14,8 @@ import org.json.JSONObject
  * A message stays on the phone: it goes into the inbox file and is read by notices.js.
  */
 class MessageListener : NotificationListenerService() {
-    private val h = Handler(Looper.getMainLooper()); private val work = Runnable { Headless.run(applicationContext) {} }
-
     override fun onListenerConnected() { try { activeNotifications?.forEach(::take) } catch (e: RuntimeException) { /* the phone took the access back */ } }
     override fun onNotificationPosted(n: StatusBarNotification) = take(n)
-    override fun onDestroy() { h.removeCallbacks(work); super.onDestroy() }
 
     private fun take(n: StatusBarNotification) {
         if (n.packageName !in APPS || n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 || !Store.unlocked(this)) return
@@ -39,7 +34,7 @@ class MessageListener : NotificationListenerService() {
             Store.post(this, JSONObject().put("act", "wa").put("g", group).put("from", from).put("text", text).put("t", m.timestamp)); fresh = true
         }
         if (seen) p.edit().putString("waDone", JSONArray(done as Collection<*>).toString()).apply()
-        if (fresh) { h.removeCallbacks(work); h.postDelayed(work, 4000) } // a burst of messages is handled once
+        if (fresh) Clock.messages(this)
     }
 
     companion object {
