@@ -1,6 +1,6 @@
 name: build
 on:
-  push: { branches: [main] }
+  push: { branches: [main, next] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: build, cancel-in-progress: false }
@@ -33,6 +33,7 @@ jobs:
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci
   release:
     needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: { contents: write }
@@ -75,4 +76,4 @@ jobs:
           if [ -z "$OLD" ] || ! gh release view "v$NEW" >/dev/null 2>&1; then echo "No earlier release to update from"; exit 0; fi
           gh release download "v$OLD" -p dayline.apk -O old.apk
           export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
-          ./scripts/start-emulator.sh && ./scripts/update.sh "$OLD" "$NEW"
+          ./scripts/start-emulator.sh && ./scripts/update.sh "$OLD" "$NEW" "$(sed -nE 's/^val shell = ([0-9]+)/\1/p' android/app/build.gradle.kts)"

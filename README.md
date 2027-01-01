@@ -21,4 +21,5 @@ Every push to `main` is tested and then released. A change under `web/` reaches 
 - Only `Updater.kt` goes online, and only to this project's releases. The release list must be signed with the key that signed the installed app. Files are checked against the list, and older versions are refused.
 - The signing key is not in the repository. It is the Actions secret `SIGNING_KEY` (base64 of the PKCS#8 key for `signing/cert.pem`).
 - Text from the calendar or from files is always shown as text, never as HTML.
+- Class group messages (off by default): `Messages.kt` looks only at WhatsApp notifications and keeps only groups the person chose; the rest is dropped before anything is stored. `notices.js` turns dates into tasks on the phone. Only people the person marked can add tasks directly, and a cancelled class always needs an OK.
 - No analytics, no accounts, no cloud backup by Android.

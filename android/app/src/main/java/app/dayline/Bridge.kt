@@ -55,6 +55,8 @@ class Bridge(private val c: Context, private val host: Host?) {
             "cal" -> a.requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), 2)
             "full" -> a.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg))
             "battery" -> a.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+            "chat" -> a.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener().flattenToString()))
+            "app" -> a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
             "install" -> a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg))
         } } catch (e: android.content.ActivityNotFoundException) { a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)) }
     }
@@ -87,6 +89,12 @@ class Bridge(private val c: Context, private val host: Host?) {
     @JavascriptInterface fun calUpdate(id: Double, j: String): Boolean = try { cal() && single(id.toLong()) && c.contentResolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id.toLong()), values(JSONObject(j)), null, null) == 1 } catch (e: RuntimeException) { false }
     @JavascriptInterface fun calDelete(id: Double): Boolean = try { cal() && single(id.toLong()) && c.contentResolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, id.toLong()), null, null) == 1 } catch (e: RuntimeException) { false }
     @JavascriptInterface fun calOpen(id: Double) = ui { try { it.startActivity(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(Events.CONTENT_URI, id.toLong()))) } catch (e: android.content.ActivityNotFoundException) { } }
+
+    /* ---- class group messages ---- */
+    private fun listener() = android.content.ComponentName(c, MessageListener::class.java)
+    private fun hears() = c.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(listener())
+    @JavascriptInterface fun chat(): String = MessageListener.status(c, hears())
+    @JavascriptInterface fun setChat(on: Boolean, groups: String) = MessageListener.choose(c, on, JSONArray(groups))
 
     /* ---- small things ---- */
     @JavascriptInterface fun keyboard() = ui { it.keyboard() }

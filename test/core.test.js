@@ -65,3 +65,45 @@ test('three classes in a row stay on vibrate', () => {
   eq(r, [['08:50', 'vibrate'], ['11:20', 'normal'], ['14:40', 'vibrate'], ['15:30', 'normal']]);
   s.settings.quiet = false; eq(C.buildPlan(s, new Date(2027, 0, 6, 6, 0)).events.filter(e => e.k === 'ring').length, 0);
 });
+import { readNotice } from '../web/notices.js';
+const S3 = () => { const s = sem(); s.group = '2A11'; s.subjects.AAA102 = { name: 'Machines' }; s.settings.wa = { on: true, groups: ['EE 2A11'], people: ['Riya CR'], auto: true }; return s; };
+const TUE = new Date(2027, 0, 5, 18, 0);
+const N1 = t => readNotice(t, TUE, S3()).map(x => [x.kind, x.title, x.date, x.time, !!x.exam, x.sure]);
+test('class group messages', () => {
+  eq(N1('Dear all, please submit AAA101 assignment 2 by Friday 5pm'), [['task', 'Submit AAA101 assignment 2', '2027-01-08', '17:00', false, true]]);
+  eq(N1('Guys quiz of AAA102 is on 12th Jan 🙏'), [['task', 'Quiz of AAA102', '2027-01-12', null, true, true]]);
+  eq(N1('*Reminder*\nLab file submission kal tak'), [['task', 'Lab file submission', '2027-01-06', null, false, true]]);
+  eq(N1('Machines ka test hai monday ko 11 baje')[0].slice(2, 5), ['2027-01-11', '11:00', true]);
+  eq(N1('Kal AAA102 ki class nahi hogi').map(x => [x[0], x[2], x[5]]), [['off', '2027-01-06', false]]);
+  eq(N1("Tomorrow's AAA101 lecture is cancelled")[0][0], 'off');
+  eq(N1('AAA101 class shifted to Thursday 2:40 pm')[0].filter((_, i) => i !== 1), ['move', '2027-01-07', '14:40', false, false]);
+  eq(N1('Is there any assignment due tomorrow?')[0][5], false); eq(N1('2A12 quiz tomorrow')[0][5], false); eq(N1('2A1 quiz tomorrow')[0][5], true);
+  for (const t of ['ok', 'Thanks sir', 'kal milte hai', 'Happy new year 2027 everyone', 'call me 98765 43210', 'movie tomorrow?', 'Result of quiz is out', 'assignment 10/10 marks']) eq(N1(t), [], t);
+  eq(N1('Submission dates:\n1. AAA101 report - 11 Jan\n2. Machines file - 13 Jan').map(x => [x[1], x[2]]), [['AAA101 report', '2027-01-11'], ['Machines file', '2027-01-13']]);
+  eq(N1('Assignment 3 has been uploaded on LMS.\nLast date is 15 January.')[0].slice(2, 3), ['2027-01-15']);
+});
+test('who is trusted', () => {
+  const s = S3(), m = (from, text, g = 'EE 2A11') => C.applyInbox(s, [{ act: 'wa', g, from, text, t: TUE.getTime() }], TUE);
+  m('Riya CR', 'AAA101 assignment submission on Friday'); eq(s.tasks.length, 1); eq(s.notices[0].st, 'added');
+  m('Riya CR', 'Reminder: AAA101 assignment submission on Friday!!'); eq(s.tasks.length, 1);
+  m('Aman', 'AAA102 quiz on Thursday'); eq(s.tasks.length, 1); eq(s.notices[1].st, 'new');
+  m('Riya CR', 'fees payment by Thursday', 'Family'); eq(s.notices.length, 2);
+  m('Riya CR', 'AAA101 lecture on Monday is cancelled'); eq(s.notices[2].st, 'new'); eq(C.smartAlarm(s, '2027-01-11').t, '08:25');
+  C.applyInbox(s, [{ act: 'waYes', id: s.notices[2].id }], TUE); eq(C.smartAlarm(s, '2027-01-11').t, '09:15'); C.applyInbox(s, [{ act: 'waNo', id: s.notices[2].id }], TUE); eq(C.smartAlarm(s, '2027-01-11').t, '08:25');
+  C.applyInbox(s, [{ act: 'waNo', id: s.notices[0].id }], TUE); eq(s.tasks.length, 0);
+  const p = C.buildPlan(s, new Date(TUE.getTime() + 1000)); eq(p.events.filter(e => e.ch === 'task').map(e => e.actions.map(a => a[0])), [['Add', 'Ignore']]);
+});
+test('priority and the one thing to do', () => {
+  const s = S3(), T = '2027-01-05', t = (id, title, date, o) => ({ id, title, date, done: null, ...o }); const lv = x => C.priority(x, T).level;
+  eq([lv(t('a', 'x', '2027-01-04')), lv(t('a', 'x', '2027-01-06')), lv(t('a', 'Submit report', '2027-01-08')), lv(t('a', 'x', '2027-01-30')), lv(t('a', 'x', null)), lv(t('a', 'x', null, { pri: 'high' })), lv(t('a', 'x', T, { pri: 'low' }))], [2, 2, 2, 0, 0, 2, 0]);
+  s.tasks = [t('a', 'Read notes', '2027-01-20'), t('b', 'Write lab report', '2027-01-06'), t('c', 'Pay fees', '2027-01-07')];
+  eq(C.nowCard(s, TUE).id, 'b'); s.later.b = TUE.getTime() + 1e6; eq(C.nowCard(s, TUE).id, 'c');
+  const mon = new Date(2027, 0, 4, 9, 15); eq(C.nowCard(s, mon).id, 'c'); eq(C.nowCard(s, new Date(2027, 0, 4, 9, 50)), null); // 25 min before class: the short one; in class: nothing
+  s.projects = [1, 2, 3, 4].map(i => ({ id: 'p' + i, name: 'P' + i, next: 'n' + i, touched: T })); eq(C.upgrade(s).projects.filter(p => p.active).length, 3);
+});
+test('carry list and one alert per stretch', () => {
+  const s = S3(); s.subjects.AAA101 = { carry: 'Calculator' }; s.subjects.AAA102 = { carry: 'calculator', carryP: 'Lab file, apron' }; eq(C.carry(s, '2027-01-04'), ['Calculator', 'Lab file', 'apron']);
+  const p = C.buildPlan(s, new Date(2027, 0, 3, 20, 0)); eq(p.events.filter(e => e.id === 'class' && C.iso(new Date(e.at)) === '2027-01-04').length, 1); assert(p.events.find(e => e.id === 'evening').lines.includes('Take: Calculator, Lab file, apron'));
+});
+test('deadlines from the calendar', () => { const e = [{ id: 1, title: 'Deadline: CERN Summer Student', allDay: true, b: Date.UTC(2027, 0, 21), e: Date.UTC(2027, 0, 22) }]; eq(C.countdowns(C.fresh(), '2027-01-05', 30, e).map(x => [x.name, x.days]), [['CERN Summer Student', 16]]); });
+test('a cancelled lecture leaves the lab alone', () => { const s = S3(); s.classes.push({ id: 9, day: 3, s: '09:00', e: '09:50', code: 'AAA102', type: 'L' }, { id: 10, day: 3, s: '14:00', e: '15:40', code: 'AAA102', type: 'P' }); C.applyInbox(s, [{ act: 'wa', g: 'EE 2A11', from: 'Riya CR', text: 'Tomorrow AAA102 lecture is cancelled', t: TUE.getTime() }], TUE); eq(s.notices[0].keys, ['2027-01-06|09:00|AAA102']); });

@@ -1,4 +1,6 @@
 // Pure logic: no DOM, no phone calls. Everything here runs in the tests too.
+import { takeNotice, acceptNotice, refuseNotice, waitingNotices, noticeWhen } from './notices.js';
+export { acceptNotice, refuseNotice, waitingNotices, noticeWhen };
 export const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MIN = 60000, DAY = 86400000;
@@ -33,16 +35,19 @@ export const TYPE = { L: 'Lecture', T: 'Tutorial', P: 'Lab' };
 /* ---------- state ---------- */
 export const fresh = () => ({
   v: 1, setup: false, group: '', classes: [], subjects: {}, cal: null, tasks: [], notes: [], projects: [],
-  alarms: [], over: {}, att: {}, wakeLog: [], focus: null,
+  alarms: [], over: {}, att: {}, wakeLog: [], focus: null, notices: [], later: {}, checked: '',
   settings: {
     name: '', lead: 75, evening: '21:30', weekend: '', holidayWake: '08:30', examWake: '07:00', min: 75,
     classAlert: 10, attAsk: true, quiet: true, speak: true, bedtime: true, sleepHrs: 7.5, nudge: 7, taskBefore: 30,
     calId: null, hidden: [], lock: false, theme: 'auto', snooze: 5, focusMins: 25,
+    wa: { on: false, groups: [], people: [], auto: true },
   },
 });
 export const upgrade = s => {
   const f = fresh(); if (!s || typeof s !== 'object') return f;
-  return { ...f, ...s, settings: { ...f.settings, ...(s.settings || {}) } };
+  const o = { ...f, ...s, settings: { ...f.settings, ...(s.settings || {}) } };
+  const live = o.projects.filter(p => !p.done); if (live.length && live.every(p => p.active === undefined)) live.sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).forEach((p, i) => { p.active = i < 3; });
+  return o;
 };
 
 /* ---------- what kind of day is it ---------- */
@@ -118,7 +123,7 @@ export function wakeInsight(s) {
 export const openTasks = s => s.tasks.filter(t => !t.done);
 const byWhen = (a, b) => (a.date || '9') + (a.time || '99') < (b.date || '9') + (b.time || '99') ? -1 : 1;
 /** Tasks for a day; today also carries everything unfinished. */
-export const tasksOn = (s, date, today) => openTasks(s).filter(t => t.date === date || (date === today && t.date && t.date < today)).sort(byWhen);
+export const tasksOn = (s, date, today) => openTasks(s).filter(t => t.date === date || (date === today && t.date && t.date < today)).sort(byRank(s, today));
 export function toggleTask(s, id, today) {
   const t = s.tasks.find(x => x.id === id); if (!t) return;
   t.done = t.done ? null : today;
@@ -127,15 +132,63 @@ export function toggleTask(s, id, today) {
     s.tasks.push({ ...t, id: uid(), date: d, done: null }); delete t.repeat;
   }
 }
+
+/* ---------- priority: worked out from the deadline, the kind of work and its length ---------- */
+export function guessMins(t) {
+  const x = t.title.toLowerCase();
+  if (/\b(call|message|mail|email|pay|buy|order|book|print|charge|bring|carry|send|ask|renew)\b/.test(x)) return 15;
+  if (t.exam) return 120; if (/\b(report|project|presentation|ppt|design|assignment|file)\b/.test(x)) return 90; return 30;
+}
+export const taskMins = t => t.mins || guessMins(t);
+/** -> {n: 0..150, level: 2 high, 1 medium, 0 low, why} */
+export function priority(t, today) {
+  let n, why; const len = taskMins(t);
+  if (!t.date) { n = 15; why = 'No date'; }
+  else {
+    const d = diffDays(today, t.date); n = d < 0 ? 100 : d === 0 ? 92 : d === 1 ? 76 : d === 2 ? 62 : d === 3 ? 52 : d <= 7 ? 38 : d <= 14 ? 24 : 12;
+    why = d < 0 ? `${plural(-d, 'day')} late` : d === 0 ? `Due today${t.time ? ` at ${fmt(t.time)}` : ''}` : d === 1 ? 'Due tomorrow' : `Due in ${d} days`;
+    if (len >= 90 && d > 0 && d <= 7) { n += 12; why += `, needs about ${dur(len)}`; }
+    if (t.exam && d >= 0) { n += d <= 10 ? 18 : 6; why = why.replace('Due ', 'Exam '); }
+    else if (/\b(submit|submission|assignment|report|fees?|deadline|last date|registration)\b/i.test(t.title)) n += 8;
+  }
+  if (t.pri === 'high') { n += 60; why = `Marked high. ${why}`; } if (t.pri === 'low') { n -= 60; why = `Marked low. ${why}`; }
+  return { n, level: n >= 70 ? 2 : n >= 35 ? 1 : 0, why };
+}
+const byRank = (s, today) => (a, b) => priority(b, today).n - priority(a, today).n || byWhen(a, b);
+export const ranked = (s, today) => openTasks(s).sort(byRank(s, today));
+/** How long you are free from now: until the next class or event, or until bedtime. */
+export function freeNow(s, now, cev = []) {
+  const d = iso(now), t = hm(now), busy = [...classesOn(s, d).filter(c => !isOff(s, d, c)).map(c => ({ s: c.s, e: c.e, n: subjName(s, c.code), cls: true })), ...eventsOn(cev, d).filter(e => !e.allDay).map(e => ({ s: e.s, e: e.e, n: e.title }))].sort((a, b) => a.s < b.s ? -1 : 1);
+  const cur = busy.find(b => b.s <= t && b.e > t); if (cur) return { busy: cur };
+  const next = busy.find(b => b.s > t); if (next) return { min: mins(next.s) - mins(t), until: next.s, next: next.n };
+  const w = smartAlarm(s, addDays(d, 1)).t || '08:00', bed = mins(w) + 1440 - s.settings.sleepHrs * 60, left = Math.round(bed - mins(t));
+  return { min: Math.max(0, left), until: fromMins(bed), bed: true };
+}
+/** The one thing to do now, or null. */
+export function nowCard(s, now, cev = []) {
+  const f = freeNow(s, now, cev), today = iso(now), at = now.getTime(); if (f.busy || (f.bed && f.min < 20) || f.min < 10) return null;
+  const ok = id => !(s.later[id] > at);
+  const c = openTasks(s).filter(t => ok(t.id) && !(t.remind && t.time) && !(t.exam && t.date < today)).map(t => ({ id: t.id, title: t.title, mins: taskMins(t), ...priority(t, today) }));
+  for (const p of s.projects) if (!p.done && p.active && p.next && ok(p.id)) { const r = priority({ title: p.next, date: p.due, mins: 60 }, today); c.push({ id: p.id, project: true, title: p.next, of: p.name, mins: 60, ...r, n: p.due ? r.n - 4 : 30, why: p.due ? r.why : 'Active project' }); }
+  c.sort((a, b) => b.n - a.n); if (!c.length) return null;
+  let x = c[0]; if (x.mins > f.min) x = c.find(y => y.mins <= f.min && x.n - y.n <= 30) || x; // something that fits beats something slightly more urgent that does not
+  return { ...x, free: f, fits: x.mins <= f.min, work: Math.max(10, Math.min(x.mins, f.min - (f.bed ? 0 : 5))) };
+}
+/** What to take along: kept once per subject, separately for labs. */
+export function carry(s, date) {
+  const out = []; for (const c of classesOn(s, date)) { if (isOff(s, date, c)) continue; const o = s.subjects[c.code] || {}; for (const x of `${o.carry || ''},${c.type === 'P' ? o.carryP || '' : ''}`.split(',').map(y => y.trim()).filter(Boolean)) if (!out.some(y => y.toLowerCase() === x.toLowerCase())) out.push(x); }
+  return out;
+}
 /** Exams and deadlines ahead, plus exam periods out of the academic calendar. */
-export function countdowns(s, today, within = 60) {
+export function countdowns(s, today, within = 60, cev = []) {
   const out = openTasks(s).filter(t => t.date && t.date >= today && (t.exam || t.big)).map(t => ({ name: t.title, date: t.date }));
   for (const p of s.projects) if (p.due && p.due >= today && !p.done) out.push({ name: p.name, date: p.due });
+  for (const e of cev) if (/^deadline:/i.test(e.title)) { const d = e.allDay ? new Date(e.b).toISOString().slice(0, 10) : iso(new Date(e.b)); if (d >= today) out.push({ name: e.title.replace(/^deadline:\s*/i, ''), date: d, ev: e }); }
   if (s.cal && s.cal.start > today) out.push({ name: 'Semester starts', date: s.cal.start });
   if (s.cal) { const seen = new Set(); for (const d of Object.keys(s.cal.days).sort()) { const x = s.cal.days[d]; if (x.k === 'exam' && !seen.has(x.n)) { seen.add(x.n); if (d > today) out.push({ name: `${x.n} starts`, date: d }); } } }
   return out.map(c => ({ ...c, days: diffDays(today, c.date) })).filter(c => c.days <= within).sort((a, b) => a.days - b.days);
 }
-export const staleProjects = (s, today) => s.settings.nudge ? s.projects.filter(p => !p.done && diffDays(p.touched, today) >= s.settings.nudge) : [];
+export const staleProjects = (s, today) => s.settings.nudge ? s.projects.filter(p => !p.done && p.active && diffDays(p.touched, today) >= s.settings.nudge) : [];
 
 /* ---------- attendance ---------- */
 export function attendance(s, today) {
@@ -203,15 +256,16 @@ export function brief(s, date, cev, today = date) {
   for (const e of ev) { rows.push({ t: e.allDay ? '' : e.s, h: e.title, s: e.loc || (e.hol ? 'Holiday' : 'Calendar') }); }
   const real = ev.filter(e => !e.hol);
   if (real.length) say.push(`On your calendar: ${real.map(e => e.title + (e.allDay ? '' : ` at ${fmt(e.s)}`)).join(', ')}.`);
-  for (const t of tk) rows.push({ t: t.date === date ? t.time || '' : '', h: t.title, s: t.date < date ? `Carried over from ${fmtDate(t.date)}` : 'Task', task: t.id });
+  for (const t of tk) rows.push({ t: t.date === date ? t.time || '' : '', h: t.title, s: t.date < date ? `Carried over from ${fmtDate(t.date)}` : priority(t, date).level === 2 ? 'High priority' : 'Task', task: t.id });
   say.push(tk.length ? `${plural(tk.length, 'task')}: ${tk.slice(0, 4).map(t => t.title).join(', ')}${tk.length > 4 ? ', and more' : ''}.` : 'No tasks due.');
-  const cd = countdowns(s, date, 21).filter(c => c.days > 0).slice(0, 3);
+  const cd = countdowns(s, date, 21, cev).filter(c => c.days > 0).slice(0, 3);
   for (const c of cd) rows.push({ h: c.name, s: `in ${plural(c.days, 'day')}` });
   if (cd[0]) say.push(`${cd[0].name} in ${plural(cd[0].days, 'day')}.`);
   const hol = specialDays(s, addDays(date, 1), 6).filter(r => r.kind !== 'exam');
   for (const r of hol) rows.push({ h: r.name, s: r.to !== r.from ? `${fmtDate(r.from)} to ${fmtDate(r.to)}` : fmtDate(r.from) });
   if (hol[0]) say.push(hol[0].kind === 'swap' ? `${DOW[dow(hol[0].from)]} runs on ${hol[0].name}.` : `Coming up: ${hol[0].name} on ${DOW[dow(hol[0].from)]}.`);
-  const pr = s.projects.filter(p => !p.done && p.next).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 3);
+  const bag = carry(s, date); if (bag.length) { rows.splice(cls.length + (lab ? 1 : 0) + (i.swap ? 1 : 0), 0, { h: `Take: ${bag.join(', ')}` }); say.push(`Take ${bag.join(', ')}.`); }
+  const pr = s.projects.filter(p => !p.done && p.active && p.next).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 3);
   for (const p of pr) rows.push({ h: p.name, s: `Next: ${p.next}` });
   if (pr.length) say.push(`Projects: ${pr.map(p => `${p.name}, next step ${p.next}`).join('. ')}.`);
   return { title: fmtLong(date), rows, speech: `Good morning${s.settings.name ? ' ' + s.settings.name : ''}. ${fmtLong(date)}. ${say.join(' ')}`, cls, tasks: tk, events: ev };
@@ -237,15 +291,16 @@ export function buildPlan(s, now, cev = []) {
       const at = ts(d, wake.t) - st.sleepHrs * 3600000 - 15 * MIN;
       ev(at, { id: 'bed', ch: 'plan', title: `Alarm is at ${fmt(wake.t)}`, text: `Sleep by ${fmt(hm(new Date(at + 15 * MIN)))} to get ${st.sleepHrs} hours.`, until: ts(d, wake.t) });
     }
+    let run = null; const runs = []; // classes with breaks of 15 min or less are one stretch
+    for (const c of cls) { if (run && mins(c.s) - mins(run.e) <= 15) { run.e = c.e; run.n++; } else runs.push(run = { s: c.s, e: c.e, n: 1 }); }
     cls.forEach(c => {
       const key = attKey(d, c), nm = subjName(s, c.code);
-      if (st.classAlert) ev(ts(d, c.s) - st.classAlert * MIN, { id: 'class', ch: 'class', title: `${nm} at ${fmt(c.s)}`, text: [TYPE[c.type], c.room, c.teacher].filter(Boolean).join(', '), until: ts(d, c.s) + 10 * MIN });
+      const first = runs.find(x => x.s === c.s);
+      if (st.classAlert && first) ev(ts(d, c.s) - st.classAlert * MIN, { id: 'class', ch: 'class', title: `${nm} at ${fmt(c.s)}`, text: [TYPE[c.type], c.room, first.n > 1 ? `${first.n} classes until ${fmt(first.e)}` : c.teacher].filter(Boolean).join(', '), until: ts(d, c.s) + 10 * MIN });
       if (st.attAsk && !s.att[key]) ev(ts(d, c.e), { id: 'att-' + key, ch: 'att', title: `Did you attend ${nm}?`, text: `${fmt(c.s)} ${TYPE[c.type] || 'class'}`, until: ts(d, '23:59'), open: 'att', actions: [['Attended', { act: 'att', key, v: 'P' }], ['Missed', { act: 'att', key, v: 'A' }]] });
     });
-    if (st.quiet) { // vibrate from first bell to last, gaps under 15 min stay quiet
-      let run = null; const runs = [];
-      for (const c of cls) { if (run && mins(c.s) - mins(run[1]) <= 15) run[1] = c.e; else runs.push(run = [c.s, c.e]); }
-      for (const [a, b] of runs) { if (ts(d, b) <= t0) continue; events.push({ at: ts(d, a), k: 'ring', mode: 'vibrate' }, { at: ts(d, b), k: 'ring', mode: 'normal' }); }
+    if (st.quiet) { // vibrate from the first bell of a stretch to its last
+      for (const { s: a, e: b } of runs) { if (ts(d, b) <= t0) continue; events.push({ at: ts(d, a), k: 'ring', mode: 'vibrate' }, { at: ts(d, b), k: 'ring', mode: 'normal' }); }
     }
     for (const t of openTasks(s)) if (t.date === d && t.time) {
       const at = ts(d, t.time) - (t.remind ? 0 : st.taskBefore * MIN);
@@ -255,22 +310,27 @@ export function buildPlan(s, now, cev = []) {
     if (wake) events.push({ at: ts(d, wake.t) - 5 * MIN, k: 'refresh' });
     if (st.evening) {
       const at = k ? ts(d, st.evening) : lateAt, tm = addDays(d, 1), b = brief(s, tm, cev), a = smartAlarm(s, tm), un = classesOn(s, d).filter(c => !s.att[attKey(d, c)]).length;
-      const due = openTasks(s).filter(t => t.date && t.date <= tm).sort(byWhen), i = dayInfo(s, tm), lines = [];
+      const due = openTasks(s).filter(t => t.date && t.date <= tm).sort(byRank(s, tm)), i = dayInfo(s, tm), lines = [];
       if (dayLabel(i)) lines.push(dayLabel(i)); if (i.swap) lines.push(`Follows ${DOW[i.tt]}'s timetable`);
       if (b.cls.length) lines.push(`${plural(b.cls.length, 'class')}, ${fmt(b.cls[0].s)} to ${fmt(b.cls[b.cls.length - 1].e)}`);
       for (const e of b.events.slice(0, 3)) lines.push((e.allDay ? '' : fmt(e.s) + ' ') + e.title);
+      const bag = carry(s, tm); if (bag.length) lines.push(`Take: ${bag.join(', ')}`);
       for (const t of due.slice(0, 5)) lines.push('• ' + t.title + (t.time && t.date === tm ? `, ${fmt(t.time)}` : ''));
       if (due.length > 5) lines.push(`and ${due.length - 5} more`);
-      const near = countdowns(s, tm, 7).filter(c => c.days > 0)[0]; if (near) lines.push(`${near.name} ${near.days === 1 ? 'the day after' : `in ${near.days + 1} days`}`);
+      const near = countdowns(s, tm, 7, cev).filter(c => c.days > 0)[0]; if (near) lines.push(`${near.name} ${near.days === 1 ? 'the day after' : `in ${near.days + 1} days`}`);
       for (const p of staleProjects(s, d).slice(0, 2)) lines.push(`${p.name}: no update in ${diffDays(p.touched, d)} days`);
       lines.push(a.t ? `Alarm: ${fmt(a.t)}` : 'No alarm set'); if (un) lines.push(`${plural(un, 'class')} not marked today`);
+      if (dow(d) === 0 && s.projects.some(p => !p.done)) lines.push('New week: pick your three projects');
+      const wait = waitingNotices(s).length; if (wait) lines.push(`${plural(wait, 'message')} from the class group to check`);
       const actions = [];
       if (a.t) actions.push(a.ask ? ['Skip alarm', { act: 'over', date: tm, t: 'off' }] : ['No alarm', { act: 'over', date: tm, t: 'off' }], ['Change alarm', { open: 'alarm/' + tm }]);
       else actions.push(['Set alarm', { open: 'alarm/' + tm }]);
       if (un) actions.push(['Attended all', { act: 'attAll', date: d }]);
-      ev(at, { id: 'evening', ch: 'evening', title: `Tomorrow: ${b.cls.length ? plural(b.cls.length, 'class') : dayLabel(i) || 'no classes'}, ${plural(due.length, 'task')}`, text: lines[0], lines, actions, open: 'day/' + tm });
+      ev(at, { id: 'evening', ch: 'evening', title: `Tomorrow: ${b.cls.length ? plural(b.cls.length, 'class') : dayLabel(i) || 'no classes'}, ${plural(due.length, 'task')}`, text: lines[0], lines, actions, open: 'check' });
     }
   }
+  for (const n of s.notices) if (n.at > t0 - 5 * MIN && n.st !== 'no' && (n.st === 'new' || n.auto)) // told once, right away
+    ev(n.at, { id: 'wa-' + n.id, ch: 'task', title: n.st === 'added' ? `Added: ${n.title}` : n.title, text: `${noticeWhen(n)}. From ${n.from} in ${n.g}`, until: n.at + 12 * 3600000, open: n.st === 'new' ? 'notices' : 'lists', actions: n.st === 'added' ? [['Undo', { act: 'waNo', id: n.id }]] : [[n.kind === 'off' ? 'Mark not held' : 'Add', { act: 'waYes', id: n.id }], ['Ignore', { act: 'waNo', id: n.id }]] });
   if (s.focus && s.focus.end > t0) ev(s.focus.end, { id: 'focus', ch: 'task', title: 'Focus time is up', text: s.focus.title || 'Take a short break.' });
   events.sort((a, b) => a.at - b.at);
   const marks = new Set([t0]);
@@ -296,6 +356,9 @@ export function applyInbox(s, acts, now) {
     if (a.act === 'att' && /^\d{4}-\d\d-\d\d\|\d\d:\d\d\|/.test(a.key) && 'PAC'.includes(a.v)) s.att[a.key] = a.v;
     else if (a.act === 'attAll') { for (const c of classesOn(s, a.date)) s.att[attKey(a.date, c)] ||= 'P'; }
     else if (a.act === 'done') toggleTask(s, a.id, iso(now));
+    else if (a.act === 'wa') takeNotice(s, a, now);
+    else if (a.act === 'waYes') acceptNotice(s, a.id);
+    else if (a.act === 'waNo') refuseNotice(s, a.id);
     else if (a.act === 'over') s.over[a.date] = a.t;
     else if (a.act === 'woke') {
       if (String(a.id).startsWith('smart-')) { s.wakeLog = s.wakeLog.filter(l => l.d !== a.id.slice(6)); s.wakeLog.push({ d: a.id.slice(6), n: a.n || 0, at: a.at }); s.wakeLog = s.wakeLog.slice(-60); }
@@ -308,6 +371,8 @@ export function tidy(s, now) { // keep the file small
   s.tasks = s.tasks.filter(t => !t.done || t.done > old);
   for (const d of Object.keys(s.over)) if (d < old) delete s.over[d];
   s.alarms = s.alarms.filter(a => !a.date || a.date >= old);
+  s.notices = s.notices.filter(n => n.at > now.getTime() - 14 * DAY && !(n.st === 'new' && n.date < iso(now)));
+  for (const k of Object.keys(s.later)) if (s.later[k] < now.getTime()) delete s.later[k];
 }
 
 /* ---------- typing: "HV assignment Friday 5pm" ---------- */
@@ -351,7 +416,7 @@ export function parseQuick(raw, now) {
   else if (take(/\b(?:in the )?morning\b/i)) r.time = r.kind === 'alarm' ? null : '09:00';
   else if (take(/\b(?:in the )?afternoon\b/i)) r.time = '14:00';
   else if (take(/\b(?:in the )?evening\b/i)) r.time = '18:00';
-  delete r.soft;
+  delete r.soft; r.dated = !!r.date;
   if (!r.date && r.time) r.date = ts(today, r.time) > now.getTime() ? today : addDays(today, 1);
   if (r.kind === 'event') { r.date ||= today; }
   const t = txt.replace(/\s+/g, ' ').replace(/\s+([,.!])/g, '$1').trim().replace(/^(?:to|for|on|at|by|that)\s+/i, '').replace(/[\s,]+(?:on|at|by|due|for|from|in|the)?\s*$/i, '').trim();
@@ -381,8 +446,9 @@ export function answer(raw, s, now, cev = []) {
     const A = attendance(s, today); if (A.pct === null) return 'No classes are marked yet.';
     const l = A.list.filter(x => x.pct !== null && (!sub || x.code === sub)); return `${sub ? '' : `Overall ${Math.round(A.pct)}%.\n`}${l.map(r => `${r.name}: ${Math.round(r.pct)}%. ${attText(r)}.`).join('\n')}`;
   }
+  if (/\b(do now|should i do|what now|priority|important|urgent)\b/.test(q)) { const x = nowCard(s, now, cev), l = ranked(s, today).slice(0, 3); return x ? `${x.of ? x.of + ': ' : ''}${x.title}. ${x.why}.${l.length > 1 ? `\nThen: ${l.filter(t => t.id !== x.id).slice(0, 2).map(t => t.title).join(', ')}` : ''}` : l.length ? `Most important: ${l.map(t => t.title).join(', ')}` : 'Nothing needs you right now.'; }
   if (/holiday|day off|\bbreak\b/.test(q)) { const h = specialDays(s, today, 120).filter(x => ['holiday', 'nt', 'break'].includes(x.kind)).slice(0, 4); return h.length ? h.map(x => `${x.name}: ${fmtDate(x.from)}${x.to !== x.from ? ' to ' + fmtDate(x.to) : ''}`).join('\n') : 'No holidays in your academic calendar ahead.'; }
-  if (/\b(mst|est|exams?)\b/.test(q)) { const k = /\bmst\b/.test(q) ? /mst/i : /\best\b/.test(q) ? /est starts/i : /./, c = countdowns(s, today, 200).filter(x => k.test(x.name)).slice(0, 3); return c.length ? c.map(x => `${x.name}: ${fmtDate(x.date)}, ${plural(x.days, 'day')} left`).join('\n') : 'No exams ahead that I know of.'; }
+  if (/\b(mst|est|exams?)\b/.test(q)) { const k = /\bmst\b/.test(q) ? /mst/i : /\best\b/.test(q) ? /est starts/i : /./, c = countdowns(s, today, 200, cev).filter(x => k.test(x.name)).slice(0, 3); return c.length ? c.map(x => `${x.name}: ${fmtDate(x.date)}, ${plural(x.days, 'day')} left`).join('\n') : 'No exams ahead that I know of.'; }
   if (/alarm|wake/.test(q)) { const a = p.date ? { ...smartAlarm(s, d), date: d } : nextAlarm(s, now); return a?.t ? `${fmt(a.t)} ${relDay(a.date, today).toLowerCase() === 'today' ? 'today' : 'on ' + fmtDate(a.date)}. ${a.why || ''}`.trim() : 'No alarm is set.'; }
   if (/next class|where/.test(q) && !/free/.test(q)) {
     for (let k = 0; k < 14; k++) { const x = addDays(today, k), c = classesOn(s, x).find(c => (k || c.s > t) && !isOff(s, x, c) && (!sub || c.code === sub)); if (c) return `${line(c)}, ${k ? relDay(x, today) : 'today'}.`; } return 'No classes in the next two weeks.';

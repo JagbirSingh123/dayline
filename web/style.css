@@ -75,3 +75,8 @@ nav button{flex:1;min-height:52px;display:flex;flex-direction:column;align-items
 .veil.gone{background:none}.veil.gone .sheet{visibility:hidden}
 .ask input:focus-visible{outline:0}
 .in:focus-visible{outline:0}
+.now1{display:block;width:100%;background:var(--tint);border-radius:16px;padding:16px;margin-bottom:20px}.now1 .tt{font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.25;margin:2px 0 4px;overflow-wrap:anywhere}.now1 .chip:not(.on){background:var(--card)}
+.pri{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:8px;background:var(--wtint);color:var(--warn);font-size:12px;font-weight:650;vertical-align:1px;white-space:nowrap}
+.msg{padding:16px}.msg+.msg{margin-top:12px}.quote{margin-top:8px;padding-left:12px;border-left:2px solid var(--line);color:var(--soft);font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+.row.f{display:flex}
+.sheet .bar{margin-top:16px}
