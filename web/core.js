@@ -385,7 +385,7 @@ export function tidy(s, now) { // keep the file small
 const WD = '(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|rsday|sday|urday)?';
 const MO = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*';
 export function parseQuick(raw, now) {
-  let txt = ' ' + raw.trim().replace(/\s+/g, ' ') + ' ';
+  let txt = ' ' + raw.trim().replace(/\s+/g, ' ').replace(/(?<![a-z])([ap])\. ?m\b\.?/gi, '$1m') + ' ';
   const today = iso(now), r = { kind: 'task', title: '', date: null, time: null, end: null };
   const take = re => { const m = txt.match(re); if (m) txt = txt.slice(0, m.index) + ' ' + txt.slice(m.index + m[0].length); return m; };
   // spoken sentences: "I have a high voltage assignment at 5 pm", "please add ..."

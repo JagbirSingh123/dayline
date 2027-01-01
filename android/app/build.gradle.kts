@@ -15,7 +15,7 @@ android {
     }
     buildFeatures { buildConfig = true }
     signingConfigs { System.getenv("KEYSTORE")?.let { k -> create("release") { storeFile = file(k); storePassword = System.getenv("KEYSTORE_PASS"); keyAlias = "dayline"; keyPassword = System.getenv("KEYSTORE_PASS"); storeType = "pkcs12"; enableV1Signing = false; enableV2Signing = true; enableV3Signing = true } } }
-    buildTypes { debug { buildConfigField("String", "CHAT_APPS", "\"com.whatsapp,com.whatsapp.w4b,com.android.shell\"") }; release { buildConfigField("String", "CHAT_APPS", "\"com.whatsapp,com.whatsapp.w4b\"");  isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro"); signingConfig = signingConfigs.findByName("release") } }
+    buildTypes { debug { buildConfigField("String", "CHAT_APPS", "\"com.whatsapp,com.whatsapp.w4b,app.dayline\"") }; release { buildConfigField("String", "CHAT_APPS", "\"com.whatsapp,com.whatsapp.w4b\"");  isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro"); signingConfig = signingConfigs.findByName("release") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("www"))
     lint { abortOnError = true; checkReleaseBuilds = true; disable += setOf("OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion", "ExactAlarm", "BatteryLife", "SetJavaScriptEnabled", "UnusedResources", "ProtectedPermissions", "RequestInstallPackagesPolicy", "HardcodedText", "SetTextI18n", "IconLauncherShape", "MonochromeLauncherIcon", "DataExtractionRules", "Overdraw", "DiscouragedApi") }

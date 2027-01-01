@@ -139,3 +139,4 @@ test('spoken sentences', () => {
   eq(v('we have an evaluation on 12th January at 11:30 a.m.'), ['task', 'Evaluation', '2027-01-12', '11:30', true]);
   eq(v('wake me up at 6:30 tomorrow'), ['alarm', 'Alarm', '2027-01-02', '06:30', false]);
 });
+test('spoken time ranges', () => { const r = C.parseQuick('I have a meeting with Aman on Friday from 4 to 5 p.m.', NOW); eq([r.kind, r.title, r.time, r.end], ['event', 'Meeting with Aman', '16:00', '17:00']); });

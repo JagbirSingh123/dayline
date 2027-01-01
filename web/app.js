@@ -39,7 +39,7 @@ function pushPlan() { clearTimeout(planTimer); planTimer = 0; load(); N.setPlan(
 function plan() { clearTimeout(planTimer); if (MODE === 'headless') return; if (MODE === 'app') planTimer = setTimeout(pushPlan, 200); else pushPlan(); }
 function takeInbox() {
   let a = []; try { a = JSON.parse(N.inbox()); } catch { return false; } if (!a.length) return false;
-  let keep = false; try { keep = !mutate(s => { C.applyInbox(s, a, now()); C.tidy(s, now()); return true; }, true); } catch { /* never let an item stop the app from starting */ }
+  let keep = false; try { keep = !mutate(s => { C.applyInbox(s, a, now()); C.tidy(s, now()); return true; }, true); } catch { N.clearInbox(a.length); return false; /* never let an item stop the app from starting */ }
   if (!keep) N.clearInbox(a.length); return !keep;
 }
 function loadCal() { try { info = JSON.parse(N.info()); const t = C.ts(today()); cev = info.cal ? JSON.parse(N.calEvents(t - 35 * 864e5, t + 100 * 864e5)) : []; } catch { cev = []; } }
@@ -50,7 +50,14 @@ const visible = () => cev.filter(e => !S.settings.hidden.includes(e.cal));
 /* ---------- bits ---------- */
 let toastT;
 function toast(msg, undo, label = 'Undo') { clearTimeout(toastT); const b = h('div', null, h('span', null, msg), undo ? h('button.', { onclick: () => { $('#toast').replaceChildren(); undo(); } }, label) : h('span')); $('#toast').replaceChildren(b); toastT = setTimeout(() => $('#toast').replaceChildren(), undo ? 6000 : 3000); }
-const undoable = (msg, fn) => { load(); const before = JSON.stringify(S); mutate(fn); toast(msg, () => mutate(s => { const o = JSON.parse(before); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, o); N.setLock(s.settings.lock); N.setChat?.(s.settings.wa.on, JSON.stringify(s.settings.wa.groups)); })); };
+/** Undo brings the old state back, but keeps what arrived meanwhile, such as a message from the class group. */
+const undoable = (msg, fn) => {
+  load(); const before = JSON.stringify(S); mutate(fn); const after = JSON.parse(JSON.stringify(S));
+  toast(msg, () => { mutate(s => { const o = JSON.parse(before);
+    for (const k of ['tasks', 'notes', 'projects', 'alarms', 'notices', 'classes']) { const known = new Set([...after[k], ...o[k]].map(x => x.id)); o[k].push(...s[k].filter(x => !known.has(x.id))); }
+    for (const k of ['att', 'over']) for (const q of Object.keys(s[k])) if (s[k][q] !== after[k][q]) o[k][q] = s[k][q];
+    for (const k of Object.keys(s)) delete s[k]; Object.assign(s, o); }); N.setLock(S.settings.lock); N.setChat?.(S.settings.wa.on, JSON.stringify(S.settings.wa.groups)); });
+};
 const row = (t, sub, o = {}) => h(o.onclick ? 'button.row' : 'div.row', { onclick: o.onclick, cls: o.cls }, o.pre, h('div.grow', null, h('div.t', { cls: o.b === false ? '' : 'b' }, t), sub ? h('div.sub.sm', { cls: o.sc }, sub) : null), o.r === undefined ? null : h('div.r', null, o.r));
 const card = (...k) => h('div.card', null, ...k);
 const tick = (on, label, f) => h('button.tick', { cls: on ? 'on' : '', 'aria-label': label, onclick: e => { e.stopPropagation(); N.haptic(); f(); } }, h('i', null, on ? ic('check') : null));
@@ -271,43 +278,51 @@ function setAlarm(a) { const n = { id: a.id || C.uid(), t: a.t, label: a.label |
 /* ---------- add or ask ---------- */
 let heard = null, typing = null;
 function quick(pre = '') {
-  let kind = null, text = pre, over = {}, said = '', added = false;
+  let kind = null, text = pre, over = {}, said = '', added = false, timer = 0, revert = () => {};
   const me = sheet('Add or ask', ({ close, box }) => {
     const i = h('input', { value: text, 'aria-label': 'Add or ask', enterkeyhint: 'done', autocomplete: 'off', placeholder: 'HV assignment Friday 5pm' }), out = h('div.mt');
     const cur = () => { const p = C.parseQuick(text || '', now()); if (kind) p.kind = kind; return { ...p, ...over }; };
-    /** Saves what was understood. Returns the sentence to show, or '' after saying what is missing. */
+    /** Saves what was understood: {m: the sentence to show, back: takes out just this item}. null after saying what is missing. */
     const apply = p => {
-      const T = today();
-      if (p.kind === 'note') { mutate(s => { s.notes.push({ id: C.uid(), text: p.title || text.trim(), at: Date.now() }); }); return 'Note saved'; }
+      const T = today(), id = C.uid(), without = k => () => mutate(s => { s[k] = s[k].filter(x => x.id !== id); });
+      if (p.kind === 'note') { mutate(s => { s.notes.push({ id, text: p.title || text.trim(), at: Date.now() }); }); return { m: 'Note saved', back: without('notes') }; }
       if (p.kind === 'alarm') {
-        if (!p.time) { toast('Add a time, such as 6:30'); return ''; }
-        const d = p.date || (p.time > C.hm(now()) ? T : C.addDays(T, 1)), wake = C.smartAlarm(S, d).t;
-        if (C.ts(d, p.time) <= Date.now()) { toast('That time has passed'); return ''; }
+        if (!p.time) { toast('Add a time, such as 6:30'); return null; }
+        const d = p.date || (p.time > C.hm(now()) ? T : C.addDays(T, 1)), wake = C.smartAlarm(S, d).t, m = `Alarm at ${C.fmt(p.time)}, ${C.relDay(d, T).toLowerCase()}`;
+        if (C.ts(d, p.time) <= Date.now()) { toast('That time has passed'); return null; }
         // "wake me at 6 tomorrow" moves that day's morning alarm instead of adding a second one
-        if (wake && C.mins(p.time) < 12 * 60 && C.ts(d, wake) > Date.now()) mutate(s => { s.over[d] = p.time; }); else setAlarm({ t: p.time, date: d, label: p.title === 'Alarm' ? '' : p.title });
-        return `Alarm at ${C.fmt(p.time)}, ${C.relDay(d, T).toLowerCase()}`;
+        if (wake && C.mins(p.time) < 12 * 60 && C.ts(d, wake) > Date.now()) { const was = S.over[d]; mutate(s => { s.over[d] = p.time; }); return { m, back: () => mutate(s => { if (was) s.over[d] = was; else delete s.over[d]; }) }; }
+        setAlarm({ id, t: p.time, date: d, label: p.title === 'Alarm' ? '' : p.title }); return { m, back: without('alarms') };
       }
-      if (!p.title) { toast('Write what to do'); return ''; }
-      mutate(s => { s.tasks.push({ id: C.uid(), title: p.title, date: p.date, time: p.time, exam: !!p.exam, remind: !!p.remind, done: null }); });
-      return p.date ? `Added for ${C.relDay(p.date, T).toLowerCase()}` : 'Added';
+      if (!p.title) { toast('Write what to do'); return null; }
+      mutate(s => { s.tasks.push({ id, title: p.title, date: p.date, time: p.time, exam: !!p.exam, remind: !!p.remind, done: null }); });
+      return { m: p.date ? `Added for ${C.relDay(p.date, T).toLowerCase()}` : 'Added', back: without('tasks') };
     };
     const save = () => {
+      if (added) { me.close(); return; }
       const p = cur(); if (!text.trim()) return;
       if (said) { close(); return; }
       if (p.kind === 'event') { close2(); eventSheet({ title: p.title, date: p.date || today(), time: p.time || '10:00', end: p.end }); return; }
-      const m = apply(p); if (m) done(m);
+      const x = apply(p); if (x) done(x.m);
     };
+    const unadd = () => { clearTimeout(timer); if (added) { added = false; revert(); } }; // typing on after a spoken item corrects it, it does not add a second one
     /** After speaking: add it at once and show what was added, with a way back. Unclear sentences stay in the box. */
     const auto = () => {
-      const p = cur(), T = today(); load(); const before = JSON.stringify(S); let undo = () => mutate(s => { const o = JSON.parse(before); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, o); }), head = p.title, where;
+      const p = cur(), T = today(); let head = p.title, where;
+      if (/^\W*(?:please )?(?:cancel|delete|remove)\b/i.test(text) || C.answer(text, S, now(), visible())) return;
       if (p.kind === 'event') {
+        if (/\b(cancel\w*|submi\w+|notes?|prep\w*|by)\b/i.test(text)) return; // perhaps not an event at all: leave it to the person
         const to = info.cal ? JSON.parse(N.calList()).filter(c => c.write) : []; if (!to.length || !p.title || !p.time) return;
         const b = C.ts(p.date, p.time), e = p.end ? C.ts(p.date, p.end) : b + 36e5, id = N.calInsert(JSON.stringify({ title: p.title, loc: '', b, e: e > b ? e : b + 36e5, allDay: false, cal: +(S.settings.calId || to[0].id) }));
-        if (!(id > 0)) return; loadCal(); plan(); render(); where = 'Google Calendar'; undo = () => { N.calDelete(id); loadCal(); plan(); render(); };
-      } else { if (p.kind === 'task' && p.title.length < 3) return; if (!apply(p)) return; where = { task: p.exam ? 'Exam' : 'Task', note: 'Note', alarm: 'Alarm' }[p.kind]; if (p.kind === 'note') head = p.title || text; }
-      added = true; N.haptic(); document.activeElement?.blur(); const t = setTimeout(close, 6000), d = p.date || (p.kind === 'alarm' ? (p.time > C.hm(now()) ? T : C.addDays(T, 1)) : null);
-      out.replaceChildren(h('div.ans', null, h('div.sm.b.acc', null, `Added to ${p.kind === 'event' ? where : where.toLowerCase() + 's'}`), h('div.tt', { css: { 'font-size': '22px', 'font-weight': '700' } }, head), h('div.sub', null, [d ? C.relDay(d, T) : '', p.time ? C.fmt(p.time) : ''].filter(Boolean).join(', ') || 'No date')),
-        h('div.btns', null, h('button.btn.alt', { onclick: () => { clearTimeout(t); undo(); added = false; show(); } }, 'Undo'), h('button.btn', { onclick: () => { clearTimeout(t); close(); } }, 'OK')));
+        if (!(id > 0)) return; loadCal(); plan(); render(); where = 'Added to Google Calendar'; revert = () => { if (!N.calDelete(id)) toast('Could not remove it from Google Calendar'); loadCal(); plan(); render(); };
+      } else {
+        if (p.kind === 'task' && p.title.length < 3) return; const x = apply(p); if (!x) return; revert = x.back;
+        where = p.kind === 'alarm' ? 'Alarm set' : p.kind === 'note' ? 'Added to notes' : p.exam ? 'Added to tasks, as an exam' : 'Added to tasks'; if (p.kind === 'note') head = p.title || text;
+      }
+      added = true; N.haptic(); document.activeElement?.blur(); timer = setTimeout(close, 6000);
+      const d = p.date || (p.kind === 'alarm' ? (p.time > C.hm(now()) ? T : C.addDays(T, 1)) : null);
+      out.replaceChildren(...[h('div.ans', null, h('div.sm.b.acc', null, where), h('div.tt', { css: { 'font-size': '22px', 'font-weight': '700' } }, head), p.kind === 'note' ? null : h('div.sub', null, [d ? C.relDay(d, T) : '', p.time ? C.fmt(p.time) + (p.end ? ` to ${C.fmt(p.end)}` : '') : ''].filter(Boolean).join(', ') || 'No date')),
+        h('div.btns', null, h('button.btn.alt', { onclick: () => { unadd(); show(); } }, 'Undo'), h('button.btn', { onclick: close }, 'OK'))]);
     };
     const close2 = () => { const q = MODE === 'quick'; if (q) { const k = stack.indexOf(me); stack.splice(k, 1); box.parentNode.remove(); } else close(); };
     const done = m => { N.haptic(); toast(m); if (MODE === 'quick') { box.parentNode.classList.add('gone'); setTimeout(close, 500); } else close(); };
@@ -319,11 +334,11 @@ function quick(pre = '') {
         text.trim() && p.kind !== 'note' ? h('div.chips.mt', null, [['Today', T], ['Tomorrow', C.addDays(T, 1)], [C.DOW[C.dow(C.addDays(T, 7))].slice(0, 3) + ' next week', C.addDays(T, 7)]].map(([n, d]) => h('button.chip', { cls: p.date === d ? 'on' : '', onclick: () => { over.date = d; show(); } }, n))) : null,
         h('div.btns', null, h('button.btn', { onclick: save, disabled: !text.trim() }, p.kind === 'event' ? 'Next' : 'Save'))].filter(Boolean));
     };
-    i.addEventListener('input', () => { text = i.value; over = {}; show(); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
-    heard = t => { kind = null; added = false; text = t; i.value = t; over = {}; show(); if (said) N.speak(said); else auto(); };
-    const focus = () => { i.focus(); N.keyboard(); }; typing = focus; setTimeout(focus, 80); show();
-    return [h('div.ask', null, i, h('button.ic', { 'aria-label': 'Speak', onclick: () => N.listen() }, ic('mic'))), out];
-  }, { onclose: () => { heard = typing = null; }, clean: () => !!said || added || !text.trim() });
+    i.addEventListener('input', () => { unadd(); text = i.value; over = {}; show(); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+    heard = t => { clearTimeout(timer); kind = null; added = false; text = t; i.value = t; over = {}; show(); if (said) N.speak(said); else auto(); };
+    const focus = () => { if (added) return; i.focus(); N.keyboard(); }; typing = focus; setTimeout(focus, 80); show();
+    return [h('div.ask', null, i, h('button.ic', { 'aria-label': 'Speak', onclick: () => { clearTimeout(timer); N.listen(); } }, ic('mic'))), out];
+  }, { onclose: () => { clearTimeout(timer); heard = typing = null; }, clean: () => !!said || added || !text.trim() });
 }
 
 /* ---------- settings, setup ---------- */
