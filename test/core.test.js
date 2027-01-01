@@ -59,3 +59,9 @@ test('timetable file', () => {
 });
 test('calendar file refuses other PDFs', () => assert.throws(() => readCalendar([{ x: 1, y: 1, w: 5, s: 'Hello' }])));
 test('calendar days', () => { const e = { id: 1, title: 'T', allDay: true, b: Date.UTC(2027, 0, 5), e: Date.UTC(2027, 0, 6) }; eq(C.eventsOn([e], '2027-01-05').length, 1); eq(C.eventsOn([e], '2027-01-06').length, 0); eq(C.eventsOn([e], '2027-01-04').length, 0); });
+test('three classes in a row stay on vibrate', () => {
+  const s = sem(), mk = (a, b) => ({ id: a, day: 3, s: a, e: b, code: 'AAA101', type: 'L', room: '' }); s.classes = [mk('08:50', '09:40'), mk('09:40', '10:30'), mk('10:30', '11:20'), mk('14:40', '15:30')];
+  const r = C.buildPlan(s, new Date(2027, 0, 6, 6, 0)).events.filter(e => e.k === 'ring' && C.iso(new Date(e.at)) === '2027-01-06').map(e => [C.hm(new Date(e.at)), e.mode]);
+  eq(r, [['08:50', 'vibrate'], ['11:20', 'normal'], ['14:40', 'vibrate'], ['15:30', 'normal']]);
+  s.settings.quiet = false; eq(C.buildPlan(s, new Date(2027, 0, 6, 6, 0)).events.filter(e => e.k === 'ring').length, 0);
+});

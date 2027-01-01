@@ -35,6 +35,13 @@ tap "Close"; sleep 2; adb shell input keyevent WAKEUP; adb shell wm dismiss-keyg
 tap "Attended" || say "could not find the button"; sleep 8; ok "attendance marked from the notification" 'state | grep -q "|EEE210\":\"P\""'; adb shell cmd statusbar collapse
 adb logcat -d > out/logcat1.txt
 
+say "-- vibrate through three classes in a row"
+mode(){ adb shell dumpsys audio | grep -iE "mode \(external\)" | head -1 | tr -d '\r' | sed 's/.*= *//'; }
+say "before: $(mode)"; M=$(( 10#$(date +%H)*60 + 10#$(date +%M) + 2 )); E0=$(( $(date +%s)/60*60 + 120 ))
+seed state "$(node scripts/seed.mjs row $M)"; adb shell input keyevent SLEEP; while [ "$(date +%s)" -lt $((E0-8)) ]; do sleep 1; done; ok "still ringing before the first class" '[ "$(mode)" = NORMAL ]'
+while [ "$(date +%s)" -lt $((E0+10)) ]; do sleep 1; done; bad=0; n=0; while [ "$(date +%s)" -lt $((E0+172)) ]; do [ "$(mode)" = VIBRATE ] || bad=$((bad+1)); n=$((n+1)); sleep 3; done; ok "vibrate for all three classes ($n readings, $bad wrong)" '[ $bad = 0 ]'
+while [ "$(date +%s)" -lt $((E0+192)) ]; do sleep 1; done; ok "ringing again after the last class" '[ "$(mode)" = NORMAL ]'
+
 say "-- snooze"
 seed plan "$(node scripts/seed.mjs plan 15 99999)"; adb shell input keyevent SLEEP; sleep 22; tap "Snooze 5 minutes"; sleep 3; ok "snoozed" '! ringing'; ok "snooze registered" 'adb shell dumpsys alarm | grep -q "app.dayline"'
 

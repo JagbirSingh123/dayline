@@ -7,5 +7,8 @@ const days = {}; for (let i = -5; i < 90; i++) { const d = C.addDays(T, i); if (
 s.tasks = [{ id: 't1', title: 'Order motor drivers', date: T, done: null }, { id: 't2', title: 'Lab report 3', date: T, time: '23:50', done: null }, { id: 't3', title: 'Quiz on circuits', date: C.addDays(T, 4), time: '09:00', exam: true, done: null }];
 s.projects = [{ id: 'p', name: 'Line follower', next: 'Tune the turns', touched: C.addDays(T, -9) }];
 let out = s;
+if (what === 'row') { // three one-minute classes in a row, starting at the minute given
+  const m = soon; s.classes = [0, 1, 2].map(k => ({ id: 'r' + k, day: C.dow(T), s: C.fromMins(m + k), e: C.fromMins(m + k + 1), code: 'EEE21' + k, type: 'L', room: '', teacher: '' })); days[T] = { k: 'teach' };
+}
 if (what === 'plan') { const at = Date.now() + soon * 1000, b = C.brief(s, T, []), key = `${T}|08:50|EEE210`; out = { ...C.buildPlan(s, now), alarms: soon > 9000 ? [] : [{ id: 'smart-' + T, at, label: 'Wake up', sub: '1 h 15 min before EEE210', brief: { title: b.title, rows: b.rows.map(r => ({ t: r.t ? C.fmtShort(r.t) : '', h: r.h, s: r.s || '' })), speech: b.speech } }], events: [{ at: Date.now() + (+process.argv[4] || 99999) * 1000, k: 'notif', until: Date.now() + 9e6, id: 'att-' + key, ch: 'att', title: 'Did you attend EEE210?', text: '8:50 am Lecture', open: 'att', actions: [['Attended', { act: 'att', key, v: 'P' }], ['Missed', { act: 'att', key, v: 'A' }]] }] }; }
 process.stdout.write(gzipSync(JSON.stringify(out)).toString('base64'));
