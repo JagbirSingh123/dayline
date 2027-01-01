@@ -182,10 +182,9 @@ export function carry(s, date) {
   return out;
 }
 /** Exams and deadlines ahead, plus exam periods out of the academic calendar. */
-export function countdowns(s, today, within = 60, cev = []) {
+export function countdowns(s, today, within = 60) {
   const out = openTasks(s).filter(t => t.date && t.date >= today && (t.exam || t.big)).map(t => ({ name: t.title, date: t.date }));
   for (const p of s.projects) if (p.due && p.due >= today && !p.done) out.push({ name: p.name, date: p.due });
-  for (const e of cev) if (/^deadline:/i.test(e.title)) { const d = e.allDay ? new Date(e.b).toISOString().slice(0, 10) : iso(new Date(e.b)); if (d >= today) out.push({ name: e.title.replace(/^deadline:\s*/i, ''), date: d, ev: e }); }
   if (s.cal && s.cal.start > today) out.push({ name: 'Semester starts', date: s.cal.start });
   if (s.cal) { const seen = new Set(); for (const d of Object.keys(s.cal.days).sort()) { const x = s.cal.days[d]; if (x.k === 'exam' && !seen.has(x.n)) { seen.add(x.n); if (d > today) out.push({ name: `${x.n} starts`, date: d }); } } }
   return out.map(c => ({ ...c, days: diffDays(today, c.date) })).filter(c => c.days <= within).sort((a, b) => a.days - b.days);
@@ -260,7 +259,7 @@ export function brief(s, date, cev, today = date) {
   if (real.length) say.push(`On your calendar: ${real.map(e => e.title + (e.allDay ? '' : ` at ${fmt(e.s)}`)).join(', ')}.`);
   for (const t of tk) rows.push({ t: t.date === date ? t.time || '' : '', h: t.title, s: t.date < date ? `Carried over from ${fmtDate(t.date)}` : priority(t, date).level === 2 ? 'High priority' : 'Task', task: t.id });
   say.push(tk.length ? `${plural(tk.length, 'task')}: ${tk.slice(0, 4).map(t => t.title).join(', ')}${tk.length > 4 ? ', and more' : ''}.` : 'No tasks due.');
-  const cd = countdowns(s, date, 21, cev).filter(c => c.days > 0).slice(0, 3);
+  const cd = countdowns(s, date, 21).filter(c => c.days > 0).slice(0, 3);
   for (const c of cd) rows.push({ h: c.name, s: `in ${plural(c.days, 'day')}` });
   if (cd[0]) say.push(`${cd[0].name} in ${plural(cd[0].days, 'day')}.`);
   const hol = specialDays(s, addDays(date, 1), 6).filter(r => r.kind !== 'exam');
@@ -319,7 +318,7 @@ export function buildPlan(s, now, cev = []) {
       const bag = carry(s, tm); if (bag.length) lines.push(`Take: ${bag.join(', ')}`);
       for (const t of due.slice(0, 5)) lines.push('• ' + t.title + (t.time && t.date === tm ? `, ${fmt(t.time)}` : ''));
       if (due.length > 5) lines.push(`and ${due.length - 5} more`);
-      const near = countdowns(s, tm, 7, cev).filter(c => c.days > 0)[0]; if (near) lines.push(`${near.name} ${near.days === 1 ? 'the day after' : `in ${near.days + 1} days`}`);
+      const near = countdowns(s, tm, 7).filter(c => c.days > 0)[0]; if (near) lines.push(`${near.name} ${near.days === 1 ? 'the day after' : `in ${near.days + 1} days`}`);
       for (const p of staleProjects(s, d).slice(0, 2)) lines.push(`${p.name}: no update in ${diffDays(p.touched, d)} days`);
       lines.push(a.t ? `Alarm: ${fmt(a.t)}` : 'No alarm set'); if (un) lines.push(`${plural(un, 'class')} not marked today`);
       if (dow(d) === 0 && s.projects.some(p => !p.done)) lines.push('New week: pick your three projects');
@@ -453,7 +452,7 @@ export function answer(raw, s, now, cev = []) {
   }
   if (/\b(do now|should i do|what now|priority|important|urgent)\b/.test(q)) { const x = nowCard(s, now, cev), l = ranked(s, today).slice(0, 3); return x ? `${x.of ? x.of + ': ' : ''}${x.title}. ${x.why}.${l.length > 1 ? `\nThen: ${l.filter(t => t.id !== x.id).slice(0, 2).map(t => t.title).join(', ')}` : ''}` : l.length ? `Most important: ${l.map(t => t.title).join(', ')}` : 'Nothing needs you right now.'; }
   if (/holiday|day off|\bbreak\b/.test(q)) { const h = specialDays(s, today, 120).filter(x => ['holiday', 'nt', 'break'].includes(x.kind)).slice(0, 4); return h.length ? h.map(x => `${x.name}: ${fmtDate(x.from)}${x.to !== x.from ? ' to ' + fmtDate(x.to) : ''}`).join('\n') : 'No holidays in your academic calendar ahead.'; }
-  if (/\b(mst|est|exams?)\b/.test(q)) { const k = /\bmst\b/.test(q) ? /mst/i : /\best\b/.test(q) ? /est starts/i : /./, c = countdowns(s, today, 200, cev).filter(x => k.test(x.name)).slice(0, 3); return c.length ? c.map(x => `${x.name}: ${fmtDate(x.date)}, ${plural(x.days, 'day')} left`).join('\n') : 'No exams ahead that I know of.'; }
+  if (/\b(mst|est|exams?)\b/.test(q)) { const k = /\bmst\b/.test(q) ? /mst/i : /\best\b/.test(q) ? /est starts/i : /./, c = countdowns(s, today, 200).filter(x => k.test(x.name)).slice(0, 3); return c.length ? c.map(x => `${x.name}: ${fmtDate(x.date)}, ${plural(x.days, 'day')} left`).join('\n') : 'No exams ahead that I know of.'; }
   if (/alarm|wake/.test(q)) { const a = p.date ? { ...smartAlarm(s, d), date: d } : nextAlarm(s, now); return a?.t ? `${fmt(a.t)} ${relDay(a.date, today).toLowerCase() === 'today' ? 'today' : 'on ' + fmtDate(a.date)}. ${a.why || ''}`.trim() : 'No alarm is set.'; }
   if (/next class|where/.test(q) && !/free/.test(q)) {
     for (let k = 0; k < 14; k++) { const x = addDays(today, k), c = classesOn(s, x).find(c => (k || c.s > t) && !isOff(s, x, c) && (!sub || c.code === sub)); if (c) return `${line(c)}, ${k ? relDay(x, today) : 'today'}.`; } return 'No classes in the next two weeks.';

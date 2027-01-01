@@ -105,7 +105,6 @@ test('carry list and one alert per stretch', () => {
   const s = S3(); s.subjects.AAA101 = { carry: 'Calculator' }; s.subjects.AAA102 = { carry: 'calculator', carryP: 'Lab file, apron' }; eq(C.carry(s, '2027-01-04'), ['Calculator', 'Lab file', 'apron']);
   const p = C.buildPlan(s, new Date(2027, 0, 3, 20, 0)); eq(p.events.filter(e => e.id === 'class' && C.iso(new Date(e.at)) === '2027-01-04').length, 1); assert(p.events.find(e => e.id === 'evening').lines.includes('Take: Calculator, Lab file, apron'));
 });
-test('deadlines from the calendar', () => { const e = [{ id: 1, title: 'Deadline: CERN Summer Student', allDay: true, b: Date.UTC(2027, 0, 21), e: Date.UTC(2027, 0, 22) }]; eq(C.countdowns(C.fresh(), '2027-01-05', 30, e).map(x => [x.name, x.days]), [['CERN Summer Student', 16]]); });
 test('a cancelled lecture leaves the lab alone', () => { const s = S3(); s.classes.push({ id: 9, day: 3, s: '09:00', e: '09:50', code: 'AAA102', type: 'L' }, { id: 10, day: 3, s: '14:00', e: '15:40', code: 'AAA102', type: 'P' }); C.applyInbox(s, [{ act: 'wa', g: 'EE 2A11', from: 'Riya CR', text: 'Tomorrow AAA102 lecture is cancelled', t: TUE.getTime() }], TUE); eq(s.notices[0].keys, ['2027-01-06|09:00|AAA102']); });
 
 test('a harmless message can never stop the app', () => {
