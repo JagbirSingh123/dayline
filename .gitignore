@@ -1,0 +1,15 @@
+android/.gradle/
+android/**/build/
+android/local.properties
+.kotlin/
+node_modules/
+out/
+rel/
+test/local/
+*.p12
+*.pem
+*.der
+*.jks
+!signing/cert.pem
+*.csv
+*.pdf

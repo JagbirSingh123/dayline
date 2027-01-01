@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".WidgetPreview" android:exported="true" android:permission="android.permission.DUMP" /><receiver android:name=".SeedReceiver" android:exported="true" android:permission="android.permission.DUMP"><intent-filter><action android:name="app.dayline.SEED" /></intent-filter></receiver></application></manifest>

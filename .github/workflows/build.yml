@@ -1,0 +1,67 @@
+name: build
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: build, cancel-in-progress: false }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: { contents: write } # only to store the test pictures on the branch "ci"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Logic tests
+        run: mkdir -p out && npm test 2>&1 | tee out/logic.txt; exit ${PIPESTATUS[0]}
+      - name: Build and lint
+        run: cd android && ./gradlew --no-daemon assembleDebug lintDebug 2>&1 | tee ../out/gradle.txt; exit ${PIPESTATUS[0]}
+      - name: Emulator
+        if: ${{ !contains(github.event.head_commit.message, '[quick]') }}
+        timeout-minutes: 25
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          S=$ANDROID_HOME/cmdline-tools/latest/bin; IMG="system-images;android-34;google_apis;x86_64"
+          yes | $S/sdkmanager --install "$IMG" emulator platform-tools >/dev/null
+          echo no | $S/avdmanager create avd -n t -k "$IMG" -d pixel_7 --force
+          export PATH=$ANDROID_HOME/platform-tools:$PATH
+          $ANDROID_HOME/emulator/emulator -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 > out/emulator.txt 2>&1 &
+          ./scripts/emulator.sh
+      - name: Keep the results
+        if: always()
+        run: |
+          tail -c 60000 out/gradle.txt > out/g && mv out/g out/gradle.txt || true
+          echo "${{ job.status }} ${{ github.sha }} run ${{ github.run_number }}" > out/status.txt
+          cd out && git init -q -b ci && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Results of run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write }
+    env: { WEB_VERSION: "${{ github.run_number }}" }
+    steps:
+      - id: key
+        env: { KEY: "${{ secrets.SIGNING_KEY }}" }
+        run: test -n "$KEY" && echo "ok=1" >> "$GITHUB_OUTPUT" || echo "::notice::SIGNING_KEY is not set, so nothing is released"
+      - if: steps.key.outputs.ok
+        uses: actions/checkout@v4
+      - if: steps.key.outputs.ok
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - if: steps.key.outputs.ok
+        name: Build, sign, publish
+        env: { KEY: "${{ secrets.SIGNING_KEY }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail; umask 077; K=$RUNNER_TEMP/k; mkdir "$K"; trap 'rm -rf "$K"' EXIT
+          printf %s "$KEY" | tr -d '[:space:]' | base64 -d | openssl pkcs8 -inform DER -nocrypt -out "$K/key.pem"
+          PASS=$(openssl rand -hex 24); openssl pkcs12 -export -inkey "$K/key.pem" -in signing/cert.pem -name dayline -passout "pass:$PASS" -out "$K/key.p12"; unset KEY
+          (cd android && KEYSTORE="$K/key.p12" KEYSTORE_PASS="$PASS" ./gradlew --no-daemon assembleRelease)
+          mkdir rel && cp android/app/build/outputs/apk/release/app-release.apk rel/dayline.apk && (cd web && zip -qr ../rel/web.zip .)
+          SHELL_V=$(sed -nE 's/^val shell = ([0-9]+)/\1/p' android/app/build.gradle.kts)
+          printf '{"repo":"JagbirSingh123/dayline","tag":"v%s","web":%s,"webSha":"%s","shell":%s,"apkSha":"%s"}' "$WEB_VERSION" "$WEB_VERSION" "$(sha256sum rel/web.zip | cut -d' ' -f1)" "$SHELL_V" "$(sha256sum rel/dayline.apk | cut -d' ' -f1)" > rel/manifest.json
+          openssl dgst -sha256 -sign "$K/key.pem" rel/manifest.json | base64 -w0 > rel/manifest.sig
+          openssl x509 -in signing/cert.pem -pubkey -noout > "$K/pub.pem"; base64 -d rel/manifest.sig > "$K/sig"; openssl dgst -sha256 -verify "$K/pub.pem" -signature "$K/sig" rel/manifest.json
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs rel/dayline.apk
+          gh release create "v$WEB_VERSION" rel/* --latest --title "Version $SHELL_V.$WEB_VERSION" --notes "Install dayline.apk once. After that the app updates itself."
