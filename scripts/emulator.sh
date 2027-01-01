@@ -18,7 +18,10 @@ adb shell am start -W -n app.dayline/.MainActivity; sleep 12; shot 01-setup
 seed state "$(node scripts/seed.mjs state)"; sleep 8; adb shell am force-stop app.dayline; adb shell am start -W -n app.dayline/.MainActivity; sleep 8; shot 02-today
 ok "state saved by the web code" '[ "$(state | grep -c EEE210)" -ge 1 ]'
 ok "plan written" 'adb shell run-as app.dayline cat files/plan | grep -q "\"alarms\":\[{"'
-ok "next alarm registered with the phone" 'adb shell dumpsys alarm | grep -A3 "Next alarm clock" | grep -q "20"'
+# what Android itself holds, read from its alarm list, three times with a fresh start in between
+for n in 1 2 3; do t0=$SECONDS; while :; do adb shell dumpsys alarm > out/alarm$n.txt; grep -q "app.dayline/.AlarmReceiver" out/alarm$n.txt && break; [ $((SECONDS-t0)) -gt 25 ] && break; sleep 1; done
+  grep -A4 "Next alarm clock info" out/alarm$n.txt | tee -a out/result.txt; ok "alarm $n registered with the phone ($((SECONDS-t0))s)" 'grep -q "app.dayline/.AlarmReceiver" out/alarm$n.txt'; grep -B1 -A4 "app.dayline/.AlarmReceiver" out/alarm$n.txt | head -12 > out/a$n.txt; rm out/alarm$n.txt
+  adb shell am force-stop app.dayline; adb shell am start -W -n app.dayline/.MainActivity >/dev/null; sleep 5; done
 adb shell am start -n app.dayline/.MainActivity --es r alarm >/dev/null; sleep 4; shot 03-alarm
 adb shell input keyevent HOME; sleep 2; adb shell am start -a android.intent.action.ASSIST -n app.dayline/.QuickActivity | tee -a out/result.txt; sleep 7; adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' | tee -a out/result.txt; shot 04-quick-open; adb shell input text "Buy%ssolder%stomorrow"; sleep 3; shot 04-quick
 adb shell input keyevent ENTER; sleep 6; ok "task added from the quick box" 'state | grep -q "Buy solder"'
