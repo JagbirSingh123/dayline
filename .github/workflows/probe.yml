@@ -10,5 +10,5 @@ jobs:
         with: { persist-credentials: false }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download v9 -p dayline.apk -O old.apk; export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
+          gh release download v9 -p dayline.apk -O v9.apk; gh release download v20 -p dayline.apk -O v20.apk; export ANDROID_AVD_HOME=$HOME/avd PATH=$ANDROID_HOME/platform-tools:$PATH
           ./scripts/start-emulator.sh; bash scripts/probe.sh
