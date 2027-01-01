@@ -131,6 +131,7 @@ export function toggleTask(s, id, today) {
 export function countdowns(s, today, within = 60) {
   const out = openTasks(s).filter(t => t.date && t.date >= today && (t.exam || t.big)).map(t => ({ name: t.title, date: t.date }));
   for (const p of s.projects) if (p.due && p.due >= today && !p.done) out.push({ name: p.name, date: p.due });
+  if (s.cal && s.cal.start > today) out.push({ name: 'Semester starts', date: s.cal.start });
   if (s.cal) { const seen = new Set(); for (const d of Object.keys(s.cal.days).sort()) { const x = s.cal.days[d]; if (x.k === 'exam' && !seen.has(x.n)) { seen.add(x.n); if (d > today) out.push({ name: `${x.n} starts`, date: d }); } } }
   return out.map(c => ({ ...c, days: diffDays(today, c.date) })).filter(c => c.days <= within).sort((a, b) => a.days - b.days);
 }

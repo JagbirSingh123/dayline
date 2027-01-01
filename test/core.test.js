@@ -35,6 +35,7 @@ test('alarm follows the calendar', () => {
   s.over['2027-01-04'] = 'off'; eq(C.smartAlarm(s, '2027-01-04').t, null); eq(C.nextAlarm(s, NOW).date, '2027-01-05');
   s.att['2027-01-05|08:00|AAA101'] = 'C'; eq(C.smartAlarm(s, '2027-01-05').t, null);
 });
+test('coming up', () => { const s = sem(); eq(C.countdowns(s, '2027-01-01', 60)[0], { name: 'Semester starts', date: '2027-01-04', days: 3 }); eq(C.countdowns(s, '2027-01-04', 60).length, 0); });
 test('plan', () => {
   const s = sem(), n = new Date(2027, 0, 3, 20, 0), p = C.buildPlan(s, n);
   eq(p.alarms[0].at, new Date(2027, 0, 4, 8, 25).getTime()); assert(p.alarms[0].brief.rows.length >= 2);
