@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /**
  * Reads notifications of WhatsApp groups that the person has chosen, and of nothing else.
- * Every other app, every private chat and every other group is dropped here, before anything is stored.
+ * Every other app and every private chat is dropped here. Of other groups only the name is kept, so that they can be offered in the list.
  * A message stays on the phone: it goes into the inbox file and is read by notices.js.
  */
 class MessageListener : NotificationListenerService() {
@@ -29,16 +29,16 @@ class MessageListener : NotificationListenerService() {
         val group = title.replace(COUNT, "").trim().take(100); if (group.isEmpty()) return
         remember(this, "waSeen", group, 30)
         if (group !in names(this, "waGroups")) return
-        val done = ArrayDeque(names(this, "waDone")); var fresh = false
+        val done = ArrayDeque(names(this, "waDone")); var fresh = false; var seen = false
         @Suppress("DEPRECATION") val list = Notification.MessagingStyle.Message.getMessagesFromBundleArray(x.getParcelableArray(Notification.EXTRA_MESSAGES))
         for (m in list.takeLast(25)) {
             val from = m.senderPerson?.name?.toString()?.trim()?.take(80) ?: continue; val text = m.text?.toString()?.trim()?.take(1500) ?: continue // the person's own messages have no sender
-            val key = Integer.toHexString("$group|$from|$text|${m.timestamp}".hashCode()); if (key in done) continue; done.addLast(key); while (done.size > 300) done.removeFirst()
+            val key = Integer.toHexString("$group|$from|$text|${m.timestamp}".hashCode()); if (key in done) continue; done.addLast(key); seen = true; while (done.size > 300) done.removeFirst()
             remember(this, "waPeople", "$group\n$from", 200)
             if (text.length < 8 || !HINT.containsMatchIn(text)) continue // no day or date in it: not worth waking the web code
             Store.post(this, JSONObject().put("act", "wa").put("g", group).put("from", from).put("text", text).put("t", m.timestamp)); fresh = true
         }
-        p.edit().putString("waDone", JSONArray(done as Collection<*>).toString()).apply()
+        if (seen) p.edit().putString("waDone", JSONArray(done as Collection<*>).toString()).apply()
         if (fresh) { h.removeCallbacks(work); h.postDelayed(work, 4000) } // a burst of messages is handled once
     }
 

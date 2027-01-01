@@ -45,7 +45,9 @@ export const fresh = () => ({
 });
 export const upgrade = s => {
   const f = fresh(); if (!s || typeof s !== 'object') return f;
-  const o = { ...f, ...s, settings: { ...f.settings, ...(s.settings || {}) } };
+  const o = { ...f, ...s, settings: { ...f.settings, ...(s.settings || {}) } }, kind = v => Array.isArray(v) ? 'a' : v === null ? 'n' : typeof v;
+  for (const k of Object.keys(f)) if (['a', 'object'].includes(kind(f[k])) && kind(o[k]) !== kind(f[k])) o[k] = f[k]; // a damaged backup must not break the screens
+  o.settings.wa = { ...f.settings.wa, ...(kind(o.settings.wa) === 'object' ? o.settings.wa : {}) };
   const live = o.projects.filter(p => !p.done); if (live.length && live.every(p => p.active === undefined)) live.sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).forEach((p, i) => { p.active = i < 3; });
   return o;
 };
@@ -89,7 +91,7 @@ export function smartAlarm(s, date) {
   if (o === 'off') return { t: null, why: 'Turned off for this day' };
   if (o) return { t: o, why: 'You set this time' };
   const i = dayInfo(s, date), first = classesOn(s, date).find(c => !isOff(s, date, c));
-  const exam = s.tasks.filter(t => t.exam && !t.done && t.date === date && t.time).sort((a, b) => a.time < b.time ? -1 : 1)[0];
+  const exam = s.tasks.filter(t => t.exam && !t.done && t.date === date && t.time && !(t.src && t.time < '07:00')).sort((a, b) => a.time < b.time ? -1 : 1)[0];
   const start = [first && { t: first.s, n: subjName(s, first.code) }, exam && { t: exam.time, n: exam.title }].filter(Boolean).sort((a, b) => a.t < b.t ? -1 : 1)[0];
   if (start) return { t: fromMins(Math.max(0, mins(start.t) - st.lead)), why: `${dur(st.lead)} before ${start.n}` };
   const w = dow(date);
@@ -123,7 +125,7 @@ export function wakeInsight(s) {
 export const openTasks = s => s.tasks.filter(t => !t.done);
 const byWhen = (a, b) => (a.date || '9') + (a.time || '99') < (b.date || '9') + (b.time || '99') ? -1 : 1;
 /** Tasks for a day; today also carries everything unfinished. */
-export const tasksOn = (s, date, today) => openTasks(s).filter(t => t.date === date || (date === today && t.date && t.date < today)).sort(byRank(s, today));
+export const tasksOn = (s, date, today) => openTasks(s).filter(t => t.date === date || (date === today && t.date && t.date < today && !t.exam)).sort(byRank(s, today));
 export function toggleTask(s, id, today) {
   const t = s.tasks.find(x => x.id === id); if (!t) return;
   t.done = t.done ? null : today;
@@ -215,7 +217,7 @@ export function attText(r) {
   if (r.pct === null) return 'Nothing marked yet';
   if (r.out) return 'Cannot reach the limit this semester';
   if (r.need) return `Attend the next ${r.need} to recover`;
-  return r.canMiss ? `You can miss the next ${r.canMiss}` : 'Do not miss the next one';
+  return r.canMiss ? `You can miss the next ${r.canMiss}` : 'Missing the next one puts you below the limit';
 }
 /** Classes that are over and not marked, newest first, for the last n days. */
 export function unmarked(s, now, n = 14) {
@@ -352,10 +354,13 @@ const tomorrowLine = (s, d) => { const c = classesOn(s, addDays(d, 1)); return c
 
 /* ---------- things done outside the app (notification buttons, widget, alarm) ---------- */
 export function applyInbox(s, acts, now) {
-  for (const a of acts) {
+  for (const a of acts) try { applyAct(s, a, now); } catch { /* one bad item must never block the rest */ }
+}
+function applyAct(s, a, now) {
+  {
     if (a.act === 'att' && /^\d{4}-\d\d-\d\d\|\d\d:\d\d\|/.test(a.key) && 'PAC'.includes(a.v)) s.att[a.key] = a.v;
     else if (a.act === 'attAll') { for (const c of classesOn(s, a.date)) s.att[attKey(a.date, c)] ||= 'P'; }
-    else if (a.act === 'done') toggleTask(s, a.id, iso(now));
+    else if (a.act === 'done') { if (s.tasks.some(t => t.id === a.id && !t.done)) toggleTask(s, a.id, iso(now)); } // a second tap must not undo the first
     else if (a.act === 'wa') takeNotice(s, a, now);
     else if (a.act === 'waYes') acceptNotice(s, a.id);
     else if (a.act === 'waNo') refuseNotice(s, a.id);
@@ -398,7 +403,7 @@ export function parseQuick(raw, now) {
   else if (m = take(/\b(?:in |after )?(?:a|1|one) week\b|\bnext week\b/i)) r.date = addDays(today, 7);
   else if (m = take(new RegExp(`\\b(?:on |by )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MO}(?: (20\\d\\d))?\\b`, 'i')) ) r.date = mk(+m[1], m[2], m[3], today);
   else if (m = take(new RegExp(`\\b(?:on |by )?${MO} (\\d{1,2})(?:st|nd|rd|th)?\\b(?!:)(?: (20\\d\\d))?`, 'i'))) r.date = mk(+m[2], m[1], m[3], today);
-  else if (m = take(/\b(?:on |by )?(\d{1,2})[/.-](\d{1,2})(?:[/.-](20\d\d|\d\d))?\b(?! ?(?:am|pm))/i)) { if (+m[2] <= 12 && +m[1] <= 31) r.date = mk(+m[1], MON[+m[2] - 1].slice(0, 3), m[3] && (m[3].length === 2 ? '20' + m[3] : m[3]), today); }
+  else if (m = take(/\b(?:on |by )?(\d{1,2})[/.-](\d{1,2})(?:[/.-](20\d\d|\d\d))?\b(?! ?(?:am|pm))/i)) { if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) r.date = mk(+m[1], MON[+m[2] - 1].slice(0, 3), m[3] && (m[3].length === 2 ? '20' + m[3] : m[3]), today); }
   else if (m = take(new RegExp(`\\b(?:on |by |this )?(next )?${WD}\\b`, 'i'))) {
     const w = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[2].slice(0, 3).toLowerCase()); let n = (w - dow(today) + 7) % 7 || 7;
     if (m[1]) { const toMon = (8 - dow(today)) % 7 || 7; n = toMon + (w + 6) % 7; }

@@ -107,3 +107,23 @@ test('carry list and one alert per stretch', () => {
 });
 test('deadlines from the calendar', () => { const e = [{ id: 1, title: 'Deadline: CERN Summer Student', allDay: true, b: Date.UTC(2027, 0, 21), e: Date.UTC(2027, 0, 22) }]; eq(C.countdowns(C.fresh(), '2027-01-05', 30, e).map(x => [x.name, x.days]), [['CERN Summer Student', 16]]); });
 test('a cancelled lecture leaves the lab alone', () => { const s = S3(); s.classes.push({ id: 9, day: 3, s: '09:00', e: '09:50', code: 'AAA102', type: 'L' }, { id: 10, day: 3, s: '14:00', e: '15:40', code: 'AAA102', type: 'P' }); C.applyInbox(s, [{ act: 'wa', g: 'EE 2A11', from: 'Riya CR', text: 'Tomorrow AAA102 lecture is cancelled', t: TUE.getTime() }], TUE); eq(s.notices[0].keys, ['2027-01-06|09:00|AAA102']); });
+
+test('a harmless message can never stop the app', () => {
+  const s = S3(); for (const t of ['Results: minimum CGPA 9.0 is required', 'Meet me at 10.00 near LT', 'submit 5/0 ok', 'We won the match 3-0', 'Room 5.0 tomorrow', '0/0/0000', 'submit by 99/99', 'due 31.02']) { C.parseQuick(t, TUE); readNotice(t, TUE, s); }
+  const a = [{ act: 'wa', g: 'EE 2A11', from: 'Aman', text: null, t: 'x' }, { act: 'attAll' }, null, { act: 'over', date: '2027-01-06', t: '05:00' }]; C.applyInbox(s, a, TUE); eq(s.over['2027-01-06'], '05:00');
+  let x = 7; const r = n => (x = (x * 1103515245 + 12345) % 2147483648) % n, W = ['submit', 'kal', 'quiz', '5.0', '0-3', '12/13', 'monday', '24:61', 'at 0', 'by 13pm', '31 feb', 'AAA101', '\n', '*', 'in 999 days', 'report', '00:00 to 12am', 'next'];
+  for (let i = 0; i < 6000; i++) { const t = Array.from({ length: 1 + r(9) }, () => W[r(W.length)]).join(' '); readNotice(t, TUE, s); C.parseQuick(t, TUE); }
+});
+test('messages cannot pull the alarm into the night', () => {
+  for (const t of ['Submit viva form by 12 am tomorrow', 'Quiz tomorrow at 1 am', 'MST tomorrow at 5:30 am']) { const s = S3(); s.classes.push({ id: 5, day: 3, s: '08:00', e: '08:50', code: 'AAA101', type: 'L' }); C.applyInbox(s, [{ act: 'wa', g: 'EE 2A11', from: 'Riya CR', text: t, t: TUE.getTime() }], TUE); eq(s.tasks.length, 1, t); eq(C.smartAlarm(s, '2027-01-06').t, '06:45', t); }
+});
+test('nobody can flood the list', () => {
+  const s = S3(), m = (from, text) => C.applyInbox(s, [{ act: 'wa', g: 'EE 2A11', from, text, t: TUE.getTime() }], TUE);
+  m('Riya CR', 'AAA101 lecture on Monday is cancelled'); const first = s.notices[0].id;
+  for (let i = 0; i < 200; i++) { m('Aman', `submit thing${i}x on ${6 + i % 20} Jan`); m('Riya CR', `submit work${i}y on ${6 + i % 20} Jan`); }
+  eq(s.tasks.length, 6); assert(s.notices.length <= 40); assert(s.notices.some(n => n.id === first)); assert(s.notices.filter(n => n.from === 'Aman').length <= 5);
+});
+test('tapping done twice, and a damaged backup', () => {
+  const s = C.fresh(); s.tasks.push({ id: 'a', title: 'x', date: '2027-01-05', repeat: 'daily', done: null }); C.applyInbox(s, [{ act: 'done', id: 'a' }, { act: 'done', id: 'a' }], TUE); eq(s.tasks.map(t => !!t.done), [true, false]);
+  const u = C.upgrade({ tasks: [], classes: [], projects: 5, att: null, settings: { wa: 'x' } }); eq([u.projects, u.att, u.settings.wa.groups], [[], {}, []]); C.buildPlan(u, TUE);
+});

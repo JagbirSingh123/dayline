@@ -24,16 +24,19 @@ object Clock {
         Store.early(c).edit().putString("list", out.toString()).putInt("snooze", p.optInt("snooze", 5)).apply()
         arm(c)
         val t = Store.prefs(c); if (!t.contains("tick")) t.edit().putLong("tick", System.currentTimeMillis()).apply()
-        if (t.getBoolean("hushed", false) && p.list("events").none { it.optString("k") == "ring" && it.optString("mode") == "normal" && it.getLong("at") > System.currentTimeMillis() }) ring(c, "normal")
+        // the rest of a stretch was cancelled: what comes next is a new stretch, or nothing, so the sound comes back now
+        val next = p.list("events").filter { it.optString("k") == "ring" && it.getLong("at") > System.currentTimeMillis() }.minByOrNull { it.getLong("at") }
+        if (t.getBoolean("hushed", false) && next?.optString("mode") != "normal") ring(c, "normal")
         tick(c)
     }
 
     /** The next wake-up. Works before the first unlock. */
-    fun arm(c: Context) {
-        val e = Store.early(c); val now = System.currentTimeMillis(); val fired = e.getLong("fired", 0)
+    @Synchronized fun arm(c: Context) {
+        val e = Store.early(c); val now = System.currentTimeMillis(); val f = e.getLong("fired", 0); val fired = if (f > now + 60_000) 0 else f // the clock was set back: the mark is from the future
         val list = try { JSONArray(e.getString("list", "[]")).objects() } catch (x: JSONException) { emptyList() }
         var best = list.filter { it.getLong("at") > fired && it.getLong("at") > now - LATE }.minByOrNull { it.getLong("at") }
         val sn = e.getString("again", null)?.let { try { JSONObject(it) } catch (x: JSONException) { null } }
+        if (sn != null && sn.getLong("at") <= now - LATE) e.edit().remove("again").apply()
         if (sn != null && sn.getLong("at") > now - LATE && (best == null || sn.getLong("at") < best.getLong("at"))) best = sn
         val am = c.getSystemService(AlarmManager::class.java)
         val i = Intent(c, AlarmReceiver::class.java)
@@ -41,7 +44,7 @@ object Clock {
         i.putExtra("a", best.toString())
         am.setAlarmClock(AlarmManager.AlarmClockInfo(best.getLong("at"), screen(c, "alarm", 2)), PendingIntent.getBroadcast(c, 1, i, FLAGS))
     }
-    fun snooze(c: Context, a: JSONObject, at: Long, n: Int) { Store.early(c).edit().putString("again", JSONObject(a.toString()).apply { remove("brief") }.put("at", at).put("n", n).toString()).apply(); arm(c) }
+    @Synchronized fun snooze(c: Context, a: JSONObject, at: Long, n: Int) { Store.early(c).edit().putString("again", JSONObject(a.toString()).apply { remove("brief") }.put("at", at).put("n", n).toString()).apply(); arm(c) }
 
     /** Runs everything due since the last tick, then registers the next moment. */
     @Synchronized fun tick(c: Context): Boolean {
@@ -91,8 +94,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val e = Store.early(c); val ed = e.edit()
         if (a.has("n")) ed.remove("again") else ed.putLong("fired", maxOf(e.getLong("fired", 0), a.getLong("at")))
         ed.commit()
-        c.startForegroundService(Intent(c, AlarmService::class.java).setAction("ring").putExtra("a", a.toString()))
-        Clock.arm(c)
+        try { Clock.arm(c) } finally { c.startForegroundService(Intent(c, AlarmService::class.java).setAction("ring").putExtra("a", a.toString())) }
     }
 }
 

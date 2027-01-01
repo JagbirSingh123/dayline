@@ -35,9 +35,13 @@ function mutate(fn, quiet) {
   for (let i = 0; i < 5; i++) { const rev = load(); const r = fn(S); if (N.save(rev, JSON.stringify(S))) { plan(); if (!quiet) render(); return r; } }
   toast('Could not save. Please try again.');
 }
-function pushPlan() { clearTimeout(planTimer); planTimer = 0; N.setPlan(JSON.stringify(C.buildPlan(S, now(), visible()))); }
-function plan() { clearTimeout(planTimer); if (MODE === 'app') planTimer = setTimeout(pushPlan, 200); else pushPlan(); }
-function takeInbox() { const a = JSON.parse(N.inbox()); if (!a.length) return false; mutate(s => { C.applyInbox(s, a, now()); C.tidy(s, now()); }, true); N.clearInbox(a.length); return true; }
+function pushPlan() { clearTimeout(planTimer); planTimer = 0; load(); N.setPlan(JSON.stringify(C.buildPlan(S, now(), visible()))); }
+function plan() { clearTimeout(planTimer); if (MODE === 'headless') return; if (MODE === 'app') planTimer = setTimeout(pushPlan, 200); else pushPlan(); }
+function takeInbox() {
+  let a = []; try { a = JSON.parse(N.inbox()); } catch { return false; } if (!a.length) return false;
+  let keep = false; try { keep = !mutate(s => { C.applyInbox(s, a, now()); C.tidy(s, now()); return true; }, true); } catch { /* never let an item stop the app from starting */ }
+  if (!keep) N.clearInbox(a.length); return true;
+}
 function loadCal() { try { info = JSON.parse(N.info()); const t = C.ts(today()); cev = info.cal ? JSON.parse(N.calEvents(t - 35 * 864e5, t + 100 * 864e5)) : []; } catch { cev = []; } }
 // the version on screen; a newer one may already be on the phone, waiting for the next start
 let RUN = 0; const waiting = () => info.web > RUN;
@@ -58,10 +62,12 @@ const chips = (opts, v, f) => h('div.chips', null, opts.map(([k, t, c]) => h('bu
 
 const stack = [];
 function sheet(title, build, o = {}) {
-  const box = h('div.sheet', { cls: o.full ? 'full' : '', role: 'dialog', 'aria-label': title }), veil = h('div.veil', { onclick: e => { if (e.target === veil && !o.full) close(); } }, box);
-  const close = () => { const i = stack.indexOf(me); if (i < 0) return; stack.splice(i, 1); veil.remove(); o.onclose?.(); if (MODE === 'quick' && !stack.length) N.close(); };
-  const draw = () => { const y = box.scrollTop; box.replaceChildren(h('div.hd', null, h('div.tt', null, title), h('button.ic', { 'aria-label': 'Close', onclick: close }, ic('x'))), ...[build({ close, draw, box })].flat(9).filter(Boolean)); box.scrollTop = y; };
-  const me = { close, draw, live: o.live }; stack.push(me); $('#layer').append(veil); draw(); return me;
+  let dirty = false; const box = h('div.sheet', { cls: o.full ? 'full' : '', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' }), veil = h('div.veil', { onclick: e => { if (e.target === veil && !o.full) leave(); } }, box), before = document.activeElement;
+  for (const k of ['input', 'change']) box.addEventListener(k, () => { dirty = true; });
+  const leave = () => { if (dirty && !o.full && !o.clean?.()) confirm('Discard what you typed?', 'Discard', close); else close(); };
+  const close = () => { const i = stack.indexOf(me); if (i < 0) return; stack.splice(i, 1); veil.remove(); if (before?.isConnected) before.focus({ preventScroll: true }); o.onclose?.(); if (MODE === 'quick' && !stack.length) N.close(); };
+  const draw = () => { const y = box.scrollTop; box.replaceChildren(h('div.hd', null, h('div.tt', null, title), h('button.ic', { 'aria-label': 'Close', onclick: leave }, ic('x'))), ...[build({ close, draw, box })].flat(9).filter(Boolean)); box.scrollTop = y; };
+  const me = { close, leave, draw, live: o.live }; stack.push(me); $('#layer').append(veil); draw(); box.focus({ preventScroll: true }); return me;
 }
 
 /* ---------- Today ---------- */
@@ -82,7 +88,7 @@ function timeline(d) {
   return h('div.line', null, out);
 }
 const taskRow = (t, T = today()) => h('div.row', { cls: t.done ? 'done' : '' }, tick(!!t.done, (t.done ? 'Mark not done: ' : 'Mark done: ') + t.title, () => undoable(t.done ? 'Back on the list' : 'Done', s => C.toggleTask(s, t.id, T))),
-  h('button.grow', { onclick: () => taskSheet(t) }, h('div.t.b', null, t.title, !t.done && C.priority(t, T).level === 2 ? h('span.pri', null, 'High') : null), t.date ? h('div.sm', { cls: !t.done && t.date < T ? 'warn' : 'sub' }, [t.date < T && !t.done ? `Carried over from ${C.fmtDate(t.date)}` : C.relDay(t.date, T), t.time ? C.fmt(t.time) : '', t.exam ? 'exam' : '', t.repeat || ''].filter(Boolean).join(', ')) : null));
+  h('button.grow', { onclick: () => taskSheet(t) }, h('div.t.b', null, t.title, !t.done && t.date > T && C.priority(t, T).level === 2 ? h('span.pri', null, 'High') : null), t.date ? h('div.sm', { cls: !t.done && t.date < T ? 'warn' : 'sub' }, [t.date < T && !t.done ? `Carried over from ${C.fmtDate(t.date)}` : C.relDay(t.date, T), t.time ? C.fmt(t.time) : '', t.exam ? 'exam' : '', t.repeat || ''].filter(Boolean).join(', ')) : null));
 function dayBanner(d) { const i = C.dayInfo(S, d), l = C.dayLabel(i); return l || i.swap ? h('div.bar', null, h('div', null, h('div.b', null, l || `${C.DOW[i.tt]}'s timetable`), h('div.sm.sub', null, l ? (i.kind === 'exam' ? 'Exam period, no regular classes' : 'No classes') : 'In place of a non-teaching day'))) : null; }
 const allDay = d => { const e = C.eventsOn(visible(), d).filter(x => x.allDay); return e.length ? h('div.chips', { css: { 'margin-bottom': '16px' } }, e.map(x => h('button.chip', { onclick: () => eventSheet(x) }, x.title))) : null; };
 function pToday() {
@@ -94,7 +100,7 @@ function pToday() {
     miss.length ? h('button.bar.w', { onclick: permSheet }, h('div.grow', null, h('div.b', null, 'The alarm needs a permission'), h('div.sm.sub', null, miss.map(x => x[1]).join(', '))), h('span.link', null, 'Fix')) : null,
     eveningOpen() ? h('button.bar', { onclick: checkSheet }, h('div.grow', null, h('div.b', null, 'Evening check'), h('div.sm.sub', null, 'Close today and get tomorrow ready')), h('span.link', null, 'Start')) : null,
     noticeBar(), nowBox(),
-    dayBanner(d), allDay(d), line || (C.dayLabel(C.dayInfo(S, d)) ? null : h('div.card.empty', null, S.classes.length ? 'No classes today.' : 'No timetable yet. Add it in Settings.')),
+    dayBanner(d), allDay(d), line || (C.dayLabel(C.dayInfo(S, d)) ? null : S.classes.length ? h('div.card.empty', null, 'No classes today.') : card(row('Add your timetable', 'The alarm and attendance follow it', { onclick: () => importTimetable(), r: ic('right') }))),
     h('h2', null, 'Tasks', h('button.link', { onclick: () => quick() }, 'Add')), tk.length ? card(tk.map(t => taskRow(t, d))) : h('div.card.empty', null, 'Nothing due today.'),
     un.length ? [h('h2', null, 'Mark attendance', un.length > 3 ? h('button.link', { onclick: markSheet }, `All ${un.length}`) : null), card(un.slice(0, 3).map(markRow))] : null,
     h('h2', null, 'Tomorrow', h('button.link', { onclick: () => { calDay = tm; calMonth = tm.slice(0, 7); go('cal'); } }, 'Open')), card(row(nextC.length ? C.plural(nextC.length, 'class') : C.dayLabel(C.dayInfo(S, tm)) || 'No classes', nextC.length ? `${C.fmt(nextC[0].s)} to ${C.fmt(nextC[nextC.length - 1].e)}` : null, { r: C.plural(C.openTasks(S).filter(t => t.date === tm).length, 'task') })),
@@ -133,7 +139,7 @@ const eveningOpen = () => S.checked !== today() && S.settings.evening && C.hm(no
 function checkSheet() {
   sheet('Evening check', ({ close }) => {
     const T = today(), tm = C.addDays(T, 1), un = C.unmarked(S, now(), 7), open = C.ranked(S, T).filter(t => t.date && t.date <= T), a = C.smartAlarm(S, tm), cls = C.classesOn(S, tm), bag = C.carry(S, tm), due = C.ranked(S, tm).filter(t => t.date === tm), w = C.waitingNotices(S).length, lab = C.dayLabel(C.dayInfo(S, tm)), move = (t, d) => undoable(`Moved to ${C.relDay(d, T).toLowerCase()}`, s => { s.tasks.find(x => x.id === t.id).date = d; });
-    return [un.length ? [h('h2', null, 'Attendance', h('button.link', { onclick: () => undoable('Marked as attended', s => { for (const x of C.unmarked(s, now(), 7)) s.att[C.attKey(x.date, x.c)] = 'P'; }) }, 'Attended all')), card(un.slice(0, 8).map(markRow))] : null,
+    return [un.length ? [h('h2', null, 'Attendance', h('button.link', { onclick: () => undoable('Marked as attended', s => { for (const x of C.unmarked(s, now(), 7)) s.att[C.attKey(x.date, x.c)] = 'P'; }) }, `Attended all ${un.length}`)), card(un.map(markRow))] : null,
       w ? noticeBar() : null,
       open.length ? [h('h2', null, 'Not finished'), card(open.map(t => h('div.row', { css: { 'flex-wrap': 'wrap' } }, h('button.grow', { css: { 'min-width': '130px' }, onclick: () => taskSheet(t) }, h('div.b', null, t.title), h('div.sub.sm', null, C.priority(t, T).why)), h('div.chips', null, h('button.chip', { onclick: () => undoable('Done', s => C.toggleTask(s, t.id, T)) }, 'Done'), h('button.chip', { onclick: () => move(t, tm) }, 'Tomorrow')))))] : null,
       h('h2', null, 'Tomorrow'), card(row(cls.length ? `${C.plural(cls.length, 'class')}, ${C.fmt(cls[0].s)} to ${C.fmt(cls[cls.length - 1].e)}` : lab || 'No classes', due.length ? `Due: ${due.slice(0, 3).map(t => t.title).join(', ')}` : 'Nothing due'), row(a.t ? `Alarm at ${C.fmt(a.t)}` : 'No alarm', a.why, { onclick: () => alarmDay(tm), r: h('span.link', null, 'Change') }), bag.length ? row('Take with you', bag.join(', ')) : null),
@@ -152,7 +158,7 @@ function pCal() {
   const [y, m] = calMonth.split('-').map(Number), first = `${calMonth}-01`, lead = (C.dow(first) + 6) % 7, n = new Date(y, m, 0).getDate(), T = today(), cells = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => h('div.h', null, x));
   const shift = k => { const d = new Date(y, m - 1 + k, 1); calMonth = C.iso(d).slice(0, 7); render(); };
   for (let i = 0; i < lead; i++) cells.push(h('div'));
-  for (let i = 1; i <= n; i++) { const d = `${calMonth}-${C.pad(i)}`, k = C.dayInfo(S, d).kind, dot = C.eventsOn(visible(), d).length || C.openTasks(S).some(t => t.date === d); cells.push(h('button', { cls: `${d === calDay ? 'on' : d === T ? 'td' : ''} ${k === 'holiday' || k === 'nt' || k === 'break' ? 'free' : k === 'exam' ? 'ex' : k === 'weekend' ? 'we' : ''}`, 'aria-label': C.fmtLong(d), onclick: () => { calDay = d; render(); } }, String(i), dot ? h('u') : null)); }
+  for (let i = 1; i <= n; i++) { const d = `${calMonth}-${C.pad(i)}`, k = C.dayInfo(S, d).kind, dot = C.eventsOn(visible(), d).length || C.openTasks(S).some(t => t.date === d); cells.push(h('button', { cls: `${d === calDay ? 'on' : d === T ? 'td' : ''} ${k === 'holiday' || k === 'nt' || k === 'break' ? 'free' : k === 'exam' ? 'ex' : k === 'weekend' ? 'we' : ''}`, 'aria-label': [C.fmtLong(d), C.dayLabel(C.dayInfo(S, d)), dot ? 'has entries' : ''].filter(Boolean).join(', '), onclick: () => { calDay = d; render(); } }, String(i), dot ? h('u') : null)); }
   const tk = C.openTasks(S).filter(t => t.date === calDay), a = C.alarmsOn(S, calDay);
   return [h('div.top', null, h('h1', null, C.MON[m - 1], m === +T.slice(5, 7) ? '' : ` ${y}`), h('div', { css: { display: 'flex', gap: '8px' } }, h('button.ic', { 'aria-label': 'Previous month', onclick: () => shift(-1) }, ic('left')), h('button.ic', { 'aria-label': 'Next month', onclick: () => shift(1) }, ic('right')))),
     h('div.mon', null, cells), h('h2', null, C.relDay(calDay, T) === C.fmtDate(calDay) ? C.fmtLong(calDay) : `${C.relDay(calDay, T)}, ${C.fmtDate(calDay).slice(4)}`, h('button.link', { onclick: () => eventSheet({ date: calDay }) }, 'Add event')),
@@ -162,10 +168,11 @@ function pCal() {
 }
 function eventSheet(e) {
   const d = e.date || (e.start ? C.iso(new Date(e.start)) : calDay), old = !!e.id, v = { title: e.title || '', loc: e.loc || '', date: d, s: e.start ? C.hm(new Date(e.start)) : e.s && old ? e.s : e.time || '10:00', e: e.stop ? C.hm(new Date(e.stop)) : e.end || '', all: !!e.allDay };
-  const cals = info.cal ? JSON.parse(N.calList()).filter(c => c.write) : [], locked = old && (e.rep || !cals.some(c => c.id === e.cal));
+  let cals = info.cal ? JSON.parse(N.calList()).filter(c => c.write) : []; const locked = old && (e.rep || !cals.some(c => c.id === e.cal));
   if (locked) return sheet(e.title, () => [e.loc ? h('div.sub', null, e.loc) : null, h('div.sub.mt', null, e.allDay ? 'All day' : `${C.fmt(e.s)} to ${C.fmt(e.e)}`), h('div.btns', null, h('button.btn', { onclick: () => N.calOpen(e.id) }, 'Open in Google Calendar'))]);
   return sheet(old ? 'Event' : 'New event', ({ close, draw }) => {
     if (!info.cal) return h('button.btn', { onclick: () => N.ask('cal') }, 'Allow calendar access');
+    if (!cals.length) cals = JSON.parse(N.calList()).filter(c => c.write); 
     const bind = (k, el) => { el.addEventListener('input', () => { v[k] = el.value; }); return el; };
     const write = () => {
       if (!v.title.trim()) return toast('Give the event a name');
@@ -176,7 +183,7 @@ function eventSheet(e) {
     return [field('Name', bind('title', inp('text', v.title))), field('Date', bind('date', inp('date', v.date))), h('div.row.f', { css: { padding: '0 4px' } }, 'All day', sw(v.all, 'All day', () => { v.all = !v.all; draw(); })), v.all ? null : h('div.two', null, field('From', bind('s', inp('time', v.s))), field('To', bind('e', inp('time', v.e || C.fromMins(Math.min(1439, C.mins(v.s) + 60)))))), field('Place', bind('loc', inp('text', v.loc))),
       !old && cals.length > 1 ? field('Calendar', sel(cals.map(c => [c.id, c.name]), S.settings.calId || cals[0].id, x => mutate(s => { s.settings.calId = +x; }, true))) : null,
       h('div.btns', null, old ? h('button.btn.bad', { onclick: () => confirm('Delete this event from Google Calendar?', 'Delete', () => { if (N.calDelete(e.id)) { close(); loadCal(); plan(); render(); toast('Event deleted'); } }) }, 'Delete') : null, h('button.btn', { onclick: write }, 'Save'))];
-  });
+  }, { live: !info.cal });
 }
 const confirm = (q, yes, f) => sheet(q, ({ close }) => h('div.btns', null, h('button.btn.alt', { onclick: close }, 'Cancel'), h('button.btn', { onclick: () => { close(); f(); } }, yes)));
 
@@ -296,7 +303,7 @@ function quick(pre = '') {
     heard = t => { text = t; i.value = t; over = {}; show(); if (said) N.speak(said); };
     const focus = () => { i.focus(); N.keyboard(); }; typing = focus; setTimeout(focus, 80); show();
     return [h('div.ask', null, i, h('button.ic', { 'aria-label': 'Speak', onclick: () => N.listen() }, ic('mic'))), out];
-  }, { onclose: () => { heard = typing = null; } });
+  }, { onclose: () => { heard = typing = null; }, clean: () => !!said || !text.trim() });
 }
 
 /* ---------- settings, setup ---------- */
@@ -329,11 +336,11 @@ function importCalendar(after) {
     sheet('Check the dates', ({ close }) => [h('div.sub', null, `${C.fmtDate(cal.start)} to ${C.fmtDate(cal.end)} ${cal.end.slice(0, 4)}, ${teach} teaching days`), cal.warnings.length ? h('div.bar.w.mt', null, cal.warnings.slice(0, 3).join(' ')) : null, h('div.mt'), card(sp.map(x => row(x.name, x.from === x.to ? C.fmtDate(x.from) : `${C.fmtDate(x.from)} to ${C.fmtDate(x.to)}`, { r: h('span.sub.sm', null, { holiday: 'Holiday', nt: 'No classes', break: 'Break', exam: 'Exams', swap: 'Classes held' }[x.kind]) }))), h('div.btns', null, h('button.btn', { onclick: () => { close(); mutate(s => { s.cal = cal; }); toast('Calendar saved'); after?.(); } }, 'Use this calendar'))]);
   });
 }
-function restore() { pickFile(async f => { const o = JSON.parse(await f.text()); if (!o || o.app !== 'dayline' || !Array.isArray(o.state?.tasks) || !Array.isArray(o.state?.classes)) throw new Error('This is not a Dayline backup.'); confirm('Replace everything with this backup?', 'Replace', () => undoable('Backup restored', s => { const n = C.upgrade(o.state); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, n); })); }); }
+function restore() { pickFile(async f => { const o = JSON.parse(await f.text()); if (!o || o.app !== 'dayline' || !Array.isArray(o.state?.tasks) || !Array.isArray(o.state?.classes)) throw new Error('This is not a Dayline backup.'); confirm('Replace everything with this backup?', 'Replace', () => undoable('Backup restored', s => { const n = C.upgrade(o.state); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, n); N.setLock(n.settings.lock); N.setChat?.(n.settings.wa.on, JSON.stringify(n.settings.wa.groups)); })); }); }
 const LEADS = [45, 60, 75, 90, 105, 120].map(m => [m, C.dur(m)]);
 function settings() {
   sheet('Settings', ({ draw }) => {
-    const st = S.settings, set = (k, v) => { mutate(s => { s.settings[k] = v; }); if (k === 'lock') N.setLock(v); if (k === 'theme') theme(); draw(); }, T = (k, t, s) => row(t, s, { b: false, r: sw(st[k], t, () => set(k, !st[k])) }), time = (k, t, s) => { const i = inp('time', st[k], { css: { width: '148px', 'padding-right': '10px' }, 'aria-label': t, onchange: () => set(k, i.value) }); return row(t, s, { b: false, r: i }); }, pick = (k, t, opts, num) => row(t, null, { b: false, r: sel(opts, st[k], v => set(k, num ? +v : v)) }), text = (v, t, f) => { const i = inp('text', v, { 'aria-label': t, onchange: () => f(i.value.trim()) }); return row(t, null, { b: false, r: i }); };
+    const st = S.settings, set = (k, v) => { mutate(s => { s.settings[k] = v; }); if (k === 'lock') N.setLock(v); if (k === 'theme') theme(); draw(); }, T = (k, t, s) => row(t, s, { b: false, r: sw(st[k], t, () => set(k, !st[k])) }), time = (k, t, s) => { const i = inp('time', st[k], { css: { width: 'auto', 'min-width': '148px', 'padding-right': '10px' }, 'aria-label': t, onchange: () => set(k, i.value) }); return row(t, s, { b: false, r: i }); }, pick = (k, t, opts, num) => row(t, null, { b: false, r: sel(opts, st[k], v => set(k, num ? +v : v)) }), text = (v, t, f) => { const i = inp('text', v, { 'aria-label': t, onchange: () => f(i.value.trim()) }); return row(t, null, { b: false, r: i }); };
     const cals = info.cal ? JSON.parse(N.calList()) : [], stale = Math.max(0, C.diffDays(S.backup || today(), today()));
     return [h('h2', null, 'You and your semester'), card(text(st.name, 'Name', v => set('name', v)), row('Timetable', S.classes.length ? `${S.group}, ${C.plural(S.classes.length, 'class')} a week` : 'CSV file', { b: false, r: h('button.chip', { onclick: () => importTimetable(draw) }, S.classes.length ? 'Replace' : 'Import') }), row('Academic calendar', S.cal ? `Until ${C.fmtDate(S.cal.end)} ${S.cal.end.slice(0, 4)}` : 'PDF file', { b: false, r: h('button.chip', { onclick: () => importCalendar(draw) }, S.cal ? 'Replace' : 'Import') }), pick('min', 'Attendance limit', [60, 65, 70, 75, 80, 85, 90].map(x => [x, x + '%']), 1)),
       h('h2', null, 'Mornings'), card(pick('lead', 'Before first class', LEADS.some(x => x[0] === st.lead) ? LEADS : [...LEADS, [st.lead, C.dur(st.lead)]].sort((a, b) => a[0] - b[0]), 1), time('holidayWake', 'Holidays', 'Rings unless you skip it the night before'), time('examWake', 'Exam period'), time('weekend', 'Weekends', 'Leave empty for no alarm'), pick('snooze', 'Snooze', [5, 10, 15].map(x => [x, x + ' min']), 1), T('speak', 'Read the brief aloud', 'After you turn the alarm off')),
@@ -370,7 +377,7 @@ const refresh = () => { load(); loadCal(); if (!takeInbox()) plan(); render(); }
 window.dayline = { on(name, data) {
   if (name === 'resume') refresh(); else if (name === 'changed') { load(); render(); }
   else if (name === 'perm') { loadCal(); plan(); render(); if (MODE === 'quick') for (const x of stack) x.draw(); }
-  else if (name === 'back') { if (stack.length) stack[stack.length - 1].close(); else if (tab !== 'today') go('today'); else N.close(); }
+  else if (name === 'back') { if (stack.length) stack[stack.length - 1].leave(); else if (tab !== 'today') go('today'); else N.close(); }
   else if (name === 'focus') { if (MODE === 'quick' && !document.activeElement?.matches('input,select,textarea')) typing?.(); else if (MODE === 'quick') N.keyboard(); }
   else if (name === 'heard') heard?.(String(data)); else if (name === 'route') route(data); else if (name === 'theme') theme();
   else if (name === 'exported') { mutate(s => { s.backup = today(); }); toast('Backup saved'); }
@@ -380,5 +387,5 @@ window.dayline = { on(name, data) {
 load(); loadCal(); RUN = info.web; theme();
 if (MODE === 'headless') { takeInbox(); mutate(s => C.tidy(s, now()), true); pushPlan(); N.done(); }
 else if (MODE === 'quick') { document.body.classList.add('quick'); quick(); if (Q.get('mic')) N.listen(); }
-else { takeInbox(); render(); plan(); for (const t of [4000, 15000]) setTimeout(() => { load(); pushPlan(); }, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
+else { document.addEventListener('visibilitychange', () => { if (document.hidden && planTimer) pushPlan(); }); takeInbox(); render(); plan(); for (const t of [4000, 15000]) setTimeout(() => { load(); pushPlan(); }, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
 N.ready();

@@ -36,7 +36,7 @@ import java.util.Date
 import java.util.Locale
 
 class AlarmService : Service() {
-    companion object { var current: JSONObject? = null; var onChange: (() -> Unit)? = null; private const val RING_FOR = 10 * 60_000L; private const val MAX_AUTO = 3 }
+    companion object { var current: JSONObject? = null; var missed = false; var onChange: (() -> Unit)? = null; private const val RING_FOR = 10 * 60_000L; private const val MAX_AUTO = 3 }
     private val h = Handler(Looper.getMainLooper()); private var player: MediaPlayer? = null; private var lock: PowerManager.WakeLock? = null; private var focus: AudioFocusRequest? = null; private var vol = 0.15f
     private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private val vib get() = getSystemService(VibratorManager::class.java).defaultVibrator
@@ -55,7 +55,7 @@ class AlarmService : Service() {
     private fun act(a: String) = PendingIntent.getService(this, a.hashCode(), Intent(this, AlarmService::class.java).setAction(a), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun ring(a: JSONObject) {
-        quiet(); current = a
+        quiet(); current = a; missed = false
         // kept aside, because the plan is rebuilt without this alarm while it is snoozed
         if (Store.unlocked(this)) { val id = a.optString("id"); val p = Store.prefs(this); val fresh = Store.plan(this).list("alarms").firstOrNull { it.optString("id") == id }?.optJSONObject("brief")
             if (fresh != null) p.edit().putString("brief", fresh.toString()).putString("briefId", id).apply()
@@ -72,7 +72,7 @@ class AlarmService : Service() {
         val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM); if (am.getStreamVolume(AudioManager.STREAM_ALARM) < max / 3) try { am.setStreamVolume(AudioManager.STREAM_ALARM, max / 2, 0) } catch (e: SecurityException) { }
         play(); vol = 0.15f; fade()
         vib.vibrate(VibrationEffect.createWaveform(longArrayOf(1500, 500, 300, 500, 1200), 0), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
-        h.postDelayed({ if (a.optInt("auto") < MAX_AUTO) again(a, true) else { log(a, "missed"); end() } }, RING_FOR)
+        h.postDelayed({ if (a.optInt("auto") < MAX_AUTO) again(a, true) else { missed = true; log(a, "missed"); end() } }, RING_FOR)
         onChange?.invoke()
     }
     private fun play() {
@@ -113,9 +113,10 @@ class AlarmActivity : Activity() {
     private fun update() {
         val a = AlarmService.current
         if (a != null) { brief = false; shown = a; Speaker.stop(); ringing(a) }
-        else { val was = shown; if (was == null || brief) { if (!brief) finish(); return }; if (Store.early(this).contains("again")) finish() else morning(was) }
+        else { val was = shown; if (was == null || brief) { if (!brief) finish(); return }; if (Store.early(this).contains("again") || AlarmService.missed) finish() else morning(was) }
     }
     private fun ringing(a: JSONObject) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(28), px(72), px(28), px(36)); setBackgroundColor(getColor(R.color.bg)) }
         val now = Date(); val t = text(SimpleDateFormat("h:mm", Locale.ENGLISH).format(now), 96f, 700, R.color.ink).apply { letterSpacing = -0.03f; includeFontPadding = false }
         fun step() { t.text = SimpleDateFormat("h:mm", Locale.ENGLISH).format(Date()); h.postDelayed(::step, 5000) }; h.removeCallbacksAndMessages(null); step()
@@ -127,6 +128,7 @@ class AlarmActivity : Activity() {
     }
     /** What the day holds, right after the alarm. */
     private fun morning(a: JSONObject) {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // from here on the phone may go dark by itself
         h.removeCallbacksAndMessages(null)
         val b = a.optJSONObject("brief")
         if (b == null) { finish(); return }

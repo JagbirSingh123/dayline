@@ -19,7 +19,7 @@ class Widget : AppWidgetProvider() {
         fun draw(c: Context) {
             val m = AppWidgetManager.getInstance(c); val me = ComponentName(c, Widget::class.java); if (m.getAppWidgetIds(me).isEmpty()) return
             val now = System.currentTimeMillis(); val f = Store.plan(c).list("widget").lastOrNull { it.getLong("at") <= now }
-            m.updateAppWidget(me, RemoteViews(mapOf(SizeF(120f, 40f) to view(c, f, 0, false), SizeF(230f, 40f) to view(c, f, 0, true), SizeF(120f, 105f) to view(c, f, 1, false), SizeF(230f, 105f) to view(c, f, 1, true), SizeF(230f, 145f) to view(c, f, 2, true), SizeF(120f, 180f) to view(c, f, 3, false), SizeF(230f, 180f) to view(c, f, 3, true), SizeF(230f, 220f) to view(c, f, 4, true), SizeF(230f, 260f) to view(c, f, 5, true))))
+            m.updateAppWidget(me, RemoteViews(mapOf(SizeF(120f, 40f) to view(c, f, 0, false), SizeF(230f, 40f) to view(c, f, 0, true), SizeF(120f, 112f) to view(c, f, 1, false), SizeF(230f, 112f) to view(c, f, 1, true), SizeF(230f, 156f) to view(c, f, 2, true), SizeF(120f, 200f) to view(c, f, 3, false), SizeF(230f, 200f) to view(c, f, 3, true), SizeF(230f, 244f) to view(c, f, 4, true), SizeF(230f, 288f) to view(c, f, 5, true))))
         }
         internal fun view(c: Context, f: JSONObject?, rows: Int, wide: Boolean) = RemoteViews(c.packageName, R.layout.widget).apply {
             fun quick(a: String, code: Int) = PendingIntent.getActivity(c, code, Intent(c, QuickActivity::class.java).setAction(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK), FLAGS)

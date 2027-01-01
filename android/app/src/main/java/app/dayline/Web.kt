@@ -47,7 +47,7 @@ object Site {
 @SuppressLint("SetJavaScriptEnabled")
 fun dayView(c: Context, app: Context, version: Int, bridge: Bridge, gone: () -> Unit): WebView = WebView(c).apply {
     setBackgroundColor(Color.TRANSPARENT); overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = false; importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-    settings.run { javaScriptEnabled = true; domStorageEnabled = false; databaseEnabled = false; allowFileAccess = false; setGeolocationEnabled(false); setSupportMultipleWindows(false); javaScriptCanOpenWindowsAutomatically = false; mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = false; textZoom = (100 * c.resources.configuration.fontScale.coerceIn(0.9f, 1.4f)).toInt() }
+    settings.run { javaScriptEnabled = true; domStorageEnabled = false; allowFileAccess = false; setGeolocationEnabled(false); setSupportMultipleWindows(false); javaScriptCanOpenWindowsAutomatically = false; mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = false; textZoom = (100 * c.resources.configuration.fontScale.coerceIn(0.9f, 1.4f)).toInt() }
     webViewClient = object : WebViewClient() {
         override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = Site.answer(app, version, r)
         override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.url.host != Site.ORIGIN || r.url.scheme != "https"
@@ -58,17 +58,16 @@ fun dayView(c: Context, app: Context, version: Int, bridge: Bridge, gone: () -> 
 
 /** Recomputes the plan with the app closed: a hidden page that lives about a second. */
 object Headless {
-    private val h = Handler(Looper.getMainLooper()); private val waiting = ArrayList<() -> Unit>(); private var view: WebView? = null; private var rerun = false
-    fun run(c: Context, then: () -> Unit) { val app = c.applicationContext; h.post { waiting += then; if (view == null) start(app) else rerun = true } }
+    private val h = Handler(Looper.getMainLooper()); private var next = ArrayList<() -> Unit>(); private var now = ArrayList<() -> Unit>(); private var view: WebView? = null; private var limit: Runnable? = null
+    /** Each caller is told after the run that started after it asked, so nobody waits for more than two runs. */
+    fun run(c: Context, then: () -> Unit) { val app = c.applicationContext; h.post { next += then; if (view == null) start(app) } }
     private fun start(app: Context) {
-        if (!Store.unlocked(app)) { finish(app); return }
-        rerun = false
-        try { view = dayView(app, app, Site.version(app), Bridge(app, null)) { finish(app) }.also { it.loadUrl("https://${Site.ORIGIN}/index.html?mode=headless") }; h.postDelayed(timeout(app), 8500) } catch (e: RuntimeException) { finish(app) }
+        now = next; next = ArrayList()
+        if (!Store.unlocked(app)) { end(app); return }
+        try { view = dayView(app, app, Site.version(app), Bridge(app, null)) { h.post { end(app) } }.also { it.loadUrl("https://${Site.ORIGIN}/index.html?mode=headless") }; limit = Runnable { end(app) }.also { h.postDelayed(it, 4500) } } catch (e: RuntimeException) { end(app) }
     }
-    private var t: Runnable? = null
-    private fun timeout(app: Context) = Runnable { rerun = false; finish(app) }.also { t = it }
-    fun done(app: Context) { h.post { if (view != null) { if (rerun) { view?.destroy(); view = null; t?.let(h::removeCallbacks); start(app) } else finish(app) } } }
-    private fun finish(@Suppress("UNUSED_PARAMETER") app: Context) { t?.let(h::removeCallbacks); view?.destroy(); view = null; val w = waiting.toList(); waiting.clear(); w.forEach { it() } }
+    fun done(app: Context) { h.post { if (view != null) end(app) } }
+    private fun end(app: Context) { limit?.let(h::removeCallbacks); limit = null; view?.destroy(); view = null; val w = now; now = ArrayList(); w.forEach { it() }; if (next.isNotEmpty()) start(app) }
 }
 
 /** An activity whose screen is the web view. */
@@ -155,5 +154,5 @@ class MainActivity : Host() {
 
 class QuickActivity : Host() {
     override fun query() = "mode=quick" + if (intent?.action == "mic") "&mic=1" else ""
-    override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); build() }
+    override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); if (Store.prefs(this).getBoolean("lock", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); build() }
 }

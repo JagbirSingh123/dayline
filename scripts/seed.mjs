@@ -7,6 +7,7 @@ const days = {}; for (let i = -5; i < 90; i++) { const d = C.addDays(T, i); if (
 s.tasks = [{ id: 't1', title: 'Order motor drivers', date: T, done: null }, { id: 't2', title: 'Lab report 3', date: T, time: '23:50', done: null }, { id: 't3', title: 'Quiz on circuits', date: C.addDays(T, 4), time: '09:00', exam: true, done: null }];
 s.projects = [{ id: 'p', name: 'Line follower', next: 'Tune the turns', touched: C.addDays(T, -9) }];
 let out = s;
+if (what === 'rowoff') { const m = soon; s.classes = [0, 1].map(k => ({ id: 'r' + k, day: C.dow(T), s: C.fromMins(m + k * 30), e: C.fromMins(m + k * 30 + 30), code: 'EEE21' + k, type: 'L', room: '', teacher: '' })); days[T] = { k: 'teach' }; for (const c of s.classes) s.att[C.attKey(T, c)] = 'C'; }
 if (what === 'row') { // three one-minute classes in a row, starting at the minute given
   const m = soon; s.classes = [0, 1, 2].map(k => ({ id: 'r' + k, day: C.dow(T), s: C.fromMins(m + k), e: C.fromMins(m + k + 1), code: 'EEE21' + k, type: 'L', room: '', teacher: '' })); days[T] = { k: 'teach' };
 }

@@ -10,7 +10,7 @@ const PAST = /\b(was|were|ho gay[ai]|done|had been|yesterday|submitted already)\
 
 /** WhatsApp marks, greetings and Hinglish day words, made readable for the date parser. */
 export function normal(t) {
-  return t.replace(/[*_~`]|[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200B}-\u{200F}]/gu, ' ').replace(/https?:\/\/\S+/g, ' ')
+  return t.replace(/[*_~`]|[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu, ' ').replace(/https?:\/\/\S+/g, ' ')
     .replace(/\b(?:\+?\d[\d -]{8,}\d)\b/g, ' ').replace(/\b\d+(?:\.\d+)? ?(?:marks?|%|percent|credits?)\b/gi, ' ')
     .replace(/\bday after\b(?! tomorrow)/gi, 'day after tomorrow').replace(/\b(?:aaj|aj)\b/gi, 'today').replace(/\bkal\b/gi, 'tomorrow').replace(/\bparso+n?\b/gi, 'day after tomorrow')
     .replace(/\b(\d{1,2}(?::\d\d)?) ?baje\b/gi, 'at $1').replace(/\bsubah\b/gi, 'morning').replace(/\bshaam\b/gi, 'evening').replace(/\b(?:dopahar|dopeher)\b/gi, 'afternoon')
@@ -44,7 +44,7 @@ export function readNotice(text, sent, s) {
     if (!WORK.test(bulk) && !MOVE.test(bulk)) return null;
     let title = tidyTitle(p.title); if (head && !WORK.test(title)) title = tidyTitle(`${head}: ${title}`); if (!title) title = tidyTitle(l);
     if (code && !subjectIn(s, title)) title = `${title} (${subjName(s, code)})`;
-    return { kind: MOVE.test(bulk) ? 'move' : 'task', title, code, date: p.date, time: p.time, exam: EXAM.test(bulk) && !/\b(syllabus|marks|result|copy|copies)\b/i.test(l), sure: !MOVE.test(bulk) && !ASK.test(bulk) && !PAST.test(bulk) && !others(s, bulk) };
+    return { kind: MOVE.test(bulk) ? 'move' : 'task', title, code, date: p.date, time: p.time, exam: EXAM.test(bulk) && !/\b(syllabus|marks|result|copy|copies|form|submit|submission|file|report|regist\w+|apply)\b/i.test(l), sure: !MOVE.test(bulk) && !ASK.test(bulk) && !PAST.test(bulk) && !others(s, bulk) };
   };
   const dated = lines.filter(P);
   if (dated.length > 1) { const head = lines[0] === dated[0] ? '' : lines[0]; for (const l of dated) { const x = make(l, head.length < 60 ? head : ''); if (x) out.push(x); } }
@@ -59,7 +59,7 @@ function same(a, b) { if (a.date !== b.date) return false; const x = words(a.tit
 /** A message from a chosen group. From the class representative, clear ones are added at once; the rest wait for a yes. */
 export function takeNotice(s, a, now) {
   const w = s.settings.wa, g = String(a.g || ''), from = String(a.from || ''), text = String(a.text || '').slice(0, 1500);
-  if (!w.groups.includes(g) || !text) return; const trusted = w.people.includes(from), sent = new Date(Math.min(now.getTime(), +a.t || now.getTime()));
+  if (!w.on || !w.groups.includes(g) || !text) return; const trusted = w.people.includes(from), sent = new Date(Math.min(now.getTime(), +a.t || now.getTime()));
   if (now - sent > 3 * 864e5) return;
   for (const x of readNotice(text, sent, s)) {
     if (x.kind === 'off') {
@@ -68,10 +68,14 @@ export function takeNotice(s, a, now) {
       x.keys = hit.map(c => attKey(x.date, c)); x.title = `No ${subjName(s, hit[0].code)} on ${DOW[dow(x.date)]} at ${hit.map(c => fmt(c.s)).join(', ')}`;
     } else if (s.tasks.some(t => same(t, x))) continue;
     if (s.notices.some(n => n.date === x.date && n.kind === x.kind && same(n, x))) continue;
+    // limits, so that nobody can flood the list: 6 automatic tasks a day, 5 open questions for anybody else
+    if (!trusted && s.notices.filter(n => n.st === 'new' && n.from === from).length >= 5) continue;
+    const room = s.notices.filter(n => n.auto && n.at > now.getTime() - 864e5).length < 6;
+    if (trusted && s.notices.filter(n => n.st === 'new' && n.from === from).length >= 15) continue;
     const n = { id: uid(), ...x, g, from, text, at: now.getTime(), st: 'new' }; s.notices.push(n);
-    if (trusted && x.sure && w.auto) acceptNotice(s, n.id, true);
+    if (trusted && x.sure && w.auto && room) acceptNotice(s, n.id, true);
   }
-  s.notices = s.notices.slice(-40);
+  while (s.notices.length > 40) { const i = ['no', 'added', 'new'].map(st => s.notices.findIndex(n => n.st === st && (st !== 'new' || !w.people.includes(n.from)))).find(k => k >= 0) ?? 0; s.notices.splice(i, 1); }
 }
 export function acceptNotice(s, id, auto) {
   const n = s.notices.find(x => x.id === id); if (!n || n.st === 'added') return; n.st = 'added'; n.auto = !!auto;

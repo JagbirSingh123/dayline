@@ -104,7 +104,7 @@ class Bridge(private val c: Context, private val host: Host?) {
     @JavascriptInterface fun exportFile(name: String, text: String) = ui { it.export(name.replace(Regex("[^A-Za-z0-9._-]"), ""), text) }
     @JavascriptInterface fun haptic() = ui { it.window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) }
     @JavascriptInterface fun pickTone() = ui { it.tone() }
-    @JavascriptInterface fun testAlarm(s: Int) { val am = JSONObject().put("id", "test").put("label", "Test alarm").put("sub", "This is how mornings will look"); Clock.snooze(c, am, System.currentTimeMillis() + s.coerceIn(3, 120) * 1000L, 0) }
+    @JavascriptInterface fun testAlarm(s: Int) { if (Store.early(c).contains("again")) return /* a real snooze is waiting */; val am = JSONObject().put("id", "test").put("label", "Test alarm").put("sub", "This is how mornings will look"); Clock.snooze(c, am, System.currentTimeMillis() + s.coerceIn(3, 120) * 1000L, 0) }
     @JavascriptInterface fun setLock(on: Boolean) { Store.prefs(c).edit().putBoolean("lock", on).apply(); ui { (it as? MainActivity)?.secure() } }
     @JavascriptInterface fun appearance(dark: Boolean) = ui { a ->
         if (a is MainActivity) { @Suppress("DEPRECATION") run { a.window.statusBarColor = android.graphics.Color.parseColor(if (dark) "#0E1412" else "#F3F5F4"); a.window.navigationBarColor = android.graphics.Color.parseColor(if (dark) "#171F1C" else "#FFFFFF") }; a.window.decorView.setBackgroundColor(android.graphics.Color.parseColor(if (dark) "#0E1412" else "#F3F5F4")) }

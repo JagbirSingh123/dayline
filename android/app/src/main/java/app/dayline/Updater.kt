@@ -27,7 +27,7 @@ import javax.net.ssl.HttpsURLConnection
  */
 object Updater {
     private val pool = Executors.newSingleThreadExecutor(); private const val BASE = "https://github.com/${BuildConfig.REPO}/releases"
-    private const val EVERY = 10 * 60_000L
+    private const val EVERY = 60 * 60_000L
 
     private fun get(url: String, max: Int): ByteArray {
         val u = URL(url).openConnection() as HttpsURLConnection; u.connectTimeout = 15_000; u.readTimeout = 30_000; u.useCaches = false
@@ -63,12 +63,12 @@ object Updater {
     }
     private fun unpack(c: Context, v: Int, m: JSONObject) {
         val z = get("$BASE/download/${m.getString("tag")}/web.zip", 10_000_000); if (sha(z) != m.getString("webSha")) throw SecurityException("Wrong file")
-        val to = Site.dir(c, v); val tmp = File(to.parentFile, "$v.tmp"); tmp.deleteRecursively(); tmp.mkdirs(); val root = tmp.canonicalPath + File.separator; var total = 0L; var n = 0
+        val old = Site.version(c); val to = Site.dir(c, v); val tmp = File(to.parentFile, "$v.tmp"); tmp.deleteRecursively(); tmp.mkdirs(); val root = tmp.canonicalPath + File.separator; var total = 0L; var n = 0
         ZipInputStream(ByteArrayInputStream(z)).use { s -> while (true) { val e = s.nextEntry ?: break; val f = File(tmp, e.name); if (!f.canonicalPath.startsWith(root) || ++n > 200) throw SecurityException("Bad archive"); if (e.isDirectory) continue
             f.parentFile!!.mkdirs(); f.outputStream().use { o -> val b = ByteArray(16384); while (true) { val k = s.read(b); if (k < 0) break; total += k; if (total > 30_000_000) throw IOException("Too large"); o.write(b, 0, k) } } } }
         if (!File(tmp, "index.html").exists()) throw IOException("Incomplete"); to.deleteRecursively(); if (!tmp.renameTo(to)) throw IOException("Could not store")
         Store.prefs(c).edit().putInt("web", v).putInt("tries", 0).putInt("webGood", 0).commit()
-        to.parentFile!!.listFiles()?.forEach { if (it.name != "$v") it.deleteRecursively() }
+        to.parentFile!!.listFiles()?.forEach { if (it.name != "$v" && it.name != "$old") it.deleteRecursively() /* the running one still loads files */ }
     }
     /** New screens that fail to start three times are dropped, and the ones in the APK come back. */
     fun starting(c: Context, v: Int) { if (v == BuildConfig.WEB) return; val p = Store.prefs(c); if (p.getInt("webGood", 0) == v) return; val t = p.getInt("tries", 0) + 1; p.edit().putInt("tries", t).apply { if (t > 3) putInt("webBad", v) }.commit() }

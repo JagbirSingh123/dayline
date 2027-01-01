@@ -43,13 +43,16 @@ seed state "$(node scripts/seed.mjs row $M)"; adb shell input keyevent SLEEP; wh
 while [ "$(date +%s)" -lt $((E0+10)) ]; do sleep 1; done; bad=0; n=0; while [ "$(date +%s)" -lt $((E0+172)) ]; do [ "$(mode)" = VIBRATE ] || bad=$((bad+1)); n=$((n+1)); sleep 3; done; ok "vibrate for all three classes ($n readings, $bad wrong)" '[ $bad = 0 ]'
 while [ "$(date +%s)" -lt $((E0+192)) ]; do sleep 1; done; ok "ringing again after the last class" '[ "$(mode)" = NORMAL ]'
 
+M=$(( 10#$(date +%H)*60 + 10#$(date +%M) + 2 )); E0=$(( $(date +%s)/60*60 + 120 )); seed state "$(node scripts/seed.mjs row $M)"; while [ "$(date +%s)" -lt $((E0+20)) ]; do sleep 1; done; A=$(mode)
+seed state "$(node scripts/seed.mjs rowoff $((M-1)))"; sleep 9; ok "sound comes back when the class under way is marked not held ($A, then $(mode))" '[ "$A" = VIBRATE ] && [ "$(mode)" = NORMAL ]'
+
 say "-- class group messages"
 adb shell cmd notification allow_listener app.dayline/app.dayline.MessageListener; sleep 2
 adb shell run-as app.dayline cat shared_prefs/app.xml > out/p.xml; adb shell am force-stop app.dayline
 sed 's#</map>#<boolean name="waOn" value="true" /><string name="waGroups">[\&quot;EE 2Z11\&quot;]</string></map>#' out/p.xml | adb shell "run-as app.dayline sh -c 'cat > shared_prefs/app.xml'"; rm out/p.xml
 seed state "$(node scripts/seed.mjs chat)"; sleep 8
 post(){ adb shell "cmd notification post -S messaging --conversation '$1' --message '$2:$3' t$4 x" >/dev/null; }
-post 'EE 2Z11' 'Riya CR' 'Submit EEE216 lab report by 28 January' 1; post 'Family' 'Riya CR' 'Pay the fees by 27 January' 2; post 'EE 2Z11' 'Aman' 'EEE210 quiz on 29 January' 3; sleep 16
+post 'EE 2Z11' 'Riya CR' 'Submit EEE216 lab report by 28 January' 1; post 'Family' 'Riya CR' 'Pay the fees by 27 January' 2; post 'EE 2Z11' 'Aman' 'EEE210 quiz on 29 January' 3; post 'EE 2Z11' 'Aman' 'We won 3-0 and CGPA 8.0 is needed' 4; sleep 16
 ok "message from the representative became a task" 'state | grep -q "\"title\":\"Submit EEE216 lab report\""'
 ok "message from somebody else waits" 'state | grep -q "\"st\":\"new\""'
 ok "another group was never stored" '! state | grep -q "Pay the fees" && ! adb shell run-as app.dayline cat files/inbox | grep -q "Pay the fees"'

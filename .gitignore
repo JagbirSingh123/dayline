@@ -13,3 +13,4 @@ test/local/
 !signing/cert.pem
 *.csv
 *.pdf
+shots/
