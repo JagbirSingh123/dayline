@@ -332,5 +332,5 @@ window.dayline = { on(name, data) {
 load(); loadCal(); theme();
 if (MODE === 'headless') { takeInbox(); mutate(s => C.tidy(s, now()), true); pushPlan(); N.done(); }
 else if (MODE === 'quick') { document.body.classList.add('quick'); quick(); if (Q.get('mic')) N.listen(); }
-else { takeInbox(); render(); plan(); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
+else { takeInbox(); render(); plan(); for (const t of [4000, 15000]) setTimeout(() => { load(); pushPlan(); }, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
 N.ready();

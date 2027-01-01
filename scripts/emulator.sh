@@ -15,13 +15,14 @@ booted 90 || { say 'FAIL  the emulator did not start'; "$ADB" devices | tee -a o
 adb root >/dev/null; sleep 5; booted 20; adb shell setprop persist.sys.timezone Asia/Kolkata; adb shell settings put global stay_on_while_plugged_in 0; adb logcat -c
 LIMIT=180 adb install -r -g android/app/build/outputs/apk/debug/app-debug.apk; adb shell dumpsys deviceidle whitelist +app.dayline >/dev/null
 adb shell am start -W -n app.dayline/.MainActivity; sleep 12; shot 01-setup
-seed state "$(node scripts/seed.mjs state)"; sleep 8; adb shell am force-stop app.dayline; adb shell am start -W -n app.dayline/.MainActivity; sleep 8; shot 02-today
+held(){ adb shell dumpsys alarm > out/al.txt; sed -n '/pending alarms/,/Removal history/p' out/al.txt | grep -q "app.dayline/.AlarmReceiver"; }
+seed state "$(node scripts/seed.mjs state)"; sleep 8
 ok "state saved by the web code" '[ "$(state | grep -c EEE210)" -ge 1 ]'
 ok "plan written" 'adb shell run-as app.dayline cat files/plan | grep -q "\"alarms\":\[{"'
-# what Android itself holds, read from its alarm list, three times with a fresh start in between
-for n in 1 2 3; do t0=$SECONDS; while :; do adb shell dumpsys alarm > out/alarm$n.txt; grep -q "app.dayline/.AlarmReceiver" out/alarm$n.txt && break; [ $((SECONDS-t0)) -gt 25 ] && break; sleep 1; done
-  grep -A4 "Next alarm clock info" out/alarm$n.txt | tee -a out/result.txt; ok "alarm $n registered with the phone ($((SECONDS-t0))s)" 'grep -q "app.dayline/.AlarmReceiver" out/alarm$n.txt'; grep -B1 -A4 "app.dayline/.AlarmReceiver" out/alarm$n.txt | head -12 > out/a$n.txt; rm out/alarm$n.txt
-  adb shell am force-stop app.dayline; adb shell am start -W -n app.dayline/.MainActivity >/dev/null; sleep 5; done
+ok "alarm registered with the phone, app not restarted" held
+# after a forced stop: is the alarm there, second by second (1 yes, 0 no)?
+for n in 1 2 3 4; do adb shell am force-stop app.dayline; adb shell am start -W -n app.dayline/.MainActivity >/dev/null; t0=$SECONDS; line=""; while [ $((SECONDS-t0)) -lt 22 ]; do held && line="${line}1" || line="${line}0"; sleep 1; done; say "forced stop $n: $line"; ok "alarm is registered after forced stop $n" held; done
+shot 02-today; grep -A3 "Next alarm clock info" out/al.txt | tee -a out/result.txt; sed -n '/Removal history/,$p' out/al.txt | grep -iE "dayline|reason|u0a" | head -60 > out/removed.txt; rm out/al.txt
 adb shell am start -n app.dayline/.MainActivity --es r alarm >/dev/null; sleep 4; shot 03-alarm
 adb shell input keyevent HOME; sleep 2; adb shell am start -a android.intent.action.ASSIST -n app.dayline/.QuickActivity | tee -a out/result.txt; sleep 7; adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' | tee -a out/result.txt; shot 04-quick-open; adb shell input text "Buy%ssolder%stomorrow"; sleep 3; shot 04-quick
 adb shell input keyevent ENTER; sleep 6; ok "task added from the quick box" 'state | grep -q "Buy solder"'
