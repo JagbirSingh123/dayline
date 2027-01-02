@@ -47,20 +47,15 @@ while [ "$(date +%s)" -lt $((E0+192)) ]; do sleep 1; done; ok "ringing again aft
 M=$(( 10#$(date +%H)*60 + 10#$(date +%M) + 2 )); E0=$(( $(date +%s)/60*60 + 120 )); seed state "$(node scripts/seed.mjs row $M)"; while [ "$(date +%s)" -lt $((E0+20)) ]; do sleep 1; done; A=$(mode)
 seed state "$(node scripts/seed.mjs rowoff $((M-1)))"; sleep 9; ok "sound comes back when the class under way is marked not held ($A, then $(mode))" '[ "$A" = VIBRATE ] && [ "$(mode)" = NORMAL ]'
 
-say "-- class group messages"
-adb shell input keyevent HOME; seed state "$(node scripts/seed.mjs chat)"; sleep 6; seed chat '"EE 2Z11"'; sleep 2
-adb shell cmd notification allow_listener app.dayline/app.dayline.MessageListener; sleep 4
-post(){ seed say "'$1|$2|$3'"; sleep 1; }
-adb shell input keyevent SLEEP; sleep 3
-post 'EE 2Z11' 'Riya CR' 'Submit EEE216 lab report by 28 January' 1; post 'Family' 'Riya CR' 'Pay the fees by 27 January' 2; post 'EE 2Z11' 'Aman' 'EEE210 quiz on 29 January' 3; post '' 'Riya CR' 'Submit private thing by 28 January'; post 'EE 2Z11 (4 messages)' 'Riya CR' 'EEE250 file submission on 30 January'; post 'EE 2Z11' 'Aman' 'We won 3-0 and CGPA 8.0 is needed' 4; sleep 20
-ok "message from the representative became a task" 'state | grep -q "\"title\":\"Submit EEE216 lab report\""'
-ok "a count in the group name does not matter" 'state | grep -q "EEE250 file submission"'
-ok "private chats are ignored" '! state | grep -q "private thing" && ! adb shell run-as app.dayline cat shared_prefs/app.xml | grep -q "private thing"'
-ok "the app still runs after an odd message" 'state | grep -q "\"notices\""'
-ok "message from somebody else waits" 'state | grep -q "\"st\":\"new\""'
-ok "another group was never stored" '! state | grep -q "Pay the fees" && ! adb shell run-as app.dayline cat files/inbox | grep -q "Pay the fees"'
-{ echo "-- listeners"; adb shell dumpsys notification | grep -A12 -iE "live notification listeners|MessageListener" | head -40; echo "-- posted"; adb shell dumpsys notification --noredact | grep -iE "conversationTitle|android.messages|isGroupConversation|pkg=com.android.shell" | head -20; echo "-- prefs"; adb shell run-as app.dayline cat shared_prefs/app.xml; echo "-- inbox"; adb shell run-as app.dayline cat files/inbox; echo; adb logcat -d | grep -iE "hidden page|MessageListener|dayline.*(exception|error)" | tail -20; } >> out/msg.txt 2>&1
-adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell cmd statusbar expand-notifications; sleep 2; shot 10-messages; adb shell cmd statusbar collapse
+say "-- a shared message"
+adb shell input keyevent HOME; seed state "$(node scripts/seed.mjs state)"; sleep 6
+share(){ adb shell "am start -a android.intent.action.SEND -t text/plain -n app.dayline/.QuickActivity --es android.intent.extra.TEXT '$1'" >/dev/null; sleep 8; }
+ok "Dayline is offered for shared text" 'adb shell cmd package query-activities -a android.intent.action.SEND -t text/plain | grep -q "app.dayline"'
+share 'Dear all, submit EEE216 lab report by 28 January 5pm'; shot 10-shared; ok "a shared message became a task" 'state | grep -q "\"title\":\"Submit EEE216 lab report\",\"date\":\"[0-9]*-01-28\",\"time\":\"17:00\""'
+adb shell input keyevent HOME; sleep 1; share 'EEE250 file submission on 30 January'; ok "a second one too, while the first is still open" 'state | grep -q "EEE250 file submission"'; ok "the first was not added twice" '[ "$(state | grep -o "Submit EEE216 lab report\",\"date" | wc -l)" = 1 ]'
+tap Undo; sleep 3; ok "Undo takes it out" '! state | grep -q "\"title\":\"EEE250 file submission"'
+share 'We won 3-0 and CGPA 8.0 is needed'; shot 11-shared-no-date; ok "an odd message does no harm" 'adb shell pidof app.dayline >/dev/null && state | grep -q "\"tasks\""'; adb shell input keyevent HOME
+ok "the app asks for nothing that Google blocks" '! adb shell dumpsys package app.dayline | grep -qE "NOTIFICATION_LISTENER|ACCESSIBILITY_SERVICE|_SMS"'
 
 say "-- snooze"
 seed plan "$(node scripts/seed.mjs plan 15 99999)"; adb shell input keyevent SLEEP; sleep 22; tap "Snooze 5 minutes"; sleep 3; ok "snoozed" '! ringing'; ok "snooze registered" 'adb shell dumpsys alarm | grep -q "app.dayline"'

@@ -50,13 +50,13 @@ const visible = () => cev.filter(e => !S.settings.hidden.includes(e.cal));
 /* ---------- bits ---------- */
 let toastT;
 function toast(msg, undo, label = 'Undo') { clearTimeout(toastT); const b = h('div', null, h('span', null, msg), undo ? h('button.', { onclick: () => { $('#toast').replaceChildren(); undo(); } }, label) : h('span')); $('#toast').replaceChildren(b); toastT = setTimeout(() => $('#toast').replaceChildren(), undo ? 6000 : 3000); }
-/** Undo brings the old state back, but keeps what arrived meanwhile, such as a message from the class group. */
+/** Undo brings the old state back, but keeps what arrived meanwhile. */
 const undoable = (msg, fn) => {
   load(); const before = JSON.stringify(S); mutate(fn); const after = JSON.parse(JSON.stringify(S));
   toast(msg, () => { mutate(s => { const o = JSON.parse(before);
-    for (const k of ['tasks', 'notes', 'projects', 'alarms', 'notices', 'classes']) { const known = new Set([...after[k], ...o[k]].map(x => x.id)); o[k].push(...s[k].filter(x => !known.has(x.id))); }
+    for (const k of ['tasks', 'notes', 'projects', 'alarms', 'classes']) { const known = new Set([...after[k], ...o[k]].map(x => x.id)); o[k].push(...s[k].filter(x => !known.has(x.id))); }
     for (const k of ['att', 'over']) for (const q of Object.keys(s[k])) if (s[k][q] !== after[k][q]) o[k][q] = s[k][q];
-    for (const k of Object.keys(s)) delete s[k]; Object.assign(s, o); }); N.setLock(S.settings.lock); N.setChat?.(S.settings.wa.on, JSON.stringify(S.settings.wa.groups)); });
+    for (const k of Object.keys(s)) delete s[k]; Object.assign(s, o); }); N.setLock(S.settings.lock); });
 };
 const row = (t, sub, o = {}) => h(o.onclick ? 'button.row' : 'div.row', { onclick: o.onclick, cls: o.cls }, o.pre, h('div.grow', null, h('div.t', { cls: o.b === false ? '' : 'b' }, t), sub ? h('div.sub.sm', { cls: o.sc }, sub) : null), o.r === undefined ? null : h('div.r', null, o.r));
 const card = (...k) => h('div.card', null, ...k);
@@ -74,7 +74,9 @@ function sheet(title, build, o = {}) {
   const leave = () => { if (!o.full && (o.clean ? !o.clean() : dirty)) sheet('Discard what you typed?', me => h('div.btns', null, h('button.btn.bad', { onclick: () => { me.close(); close(); } }, 'Discard'), h('button.btn', { onclick: me.close }, 'Keep editing'))); else close(); };
   const close = () => { const i = stack.indexOf(me); if (i < 0) return; stack.splice(i, 1); veil.remove(); if (before?.isConnected) before.focus({ preventScroll: true }); o.onclose?.(); if (MODE === 'quick' && !stack.length) N.close(); };
   const draw = () => { const y = box.scrollTop; box.replaceChildren(h('div.hd', null, h('div.tt', null, title), h('button.ic', { 'aria-label': 'Close', onclick: leave }, ic('x'))), ...[build({ close, draw, box })].flat(9).filter(Boolean)); box.scrollTop = y; };
-  const me = { close, leave, draw, live: o.live }; stack.push(me); $('#layer').append(veil); draw(); box.focus({ preventScroll: true }); return me;
+  /** Takes the sheet away without leaving the window: another one takes its place. */
+  const drop = () => { const i = stack.indexOf(me); if (i < 0) return; stack.splice(i, 1); veil.remove(); o.onclose?.(); };
+  const me = { close, leave, draw, drop, live: o.live }; stack.push(me); $('#layer').append(veil); draw(); box.focus({ preventScroll: true }); return me;
 }
 
 /* ---------- Today ---------- */
@@ -106,7 +108,7 @@ function pToday() {
     waiting() && !update ? h('button.bar', { onclick: () => N.close() }, h('div.grow', null, h('div.b', null, `Version ${info.shell}.${info.web} is ready`), h('div.sm.sub', null, 'Close the app and open it again')), h('span.link', null, 'Close')) : null,
     miss.length ? h('button.bar.w', { onclick: permSheet }, h('div.grow', null, h('div.b', null, 'The alarm needs a permission'), h('div.sm.sub', null, miss.map(x => x[1]).join(', '))), h('span.link', null, 'Fix')) : null,
     eveningOpen() ? h('button.bar', { onclick: checkSheet }, h('div.grow', null, h('div.b', null, 'Evening check'), h('div.sm.sub', null, 'Close today and get tomorrow ready')), h('span.link', null, 'Start')) : null,
-    noticeBar(), nowBox(),
+    nowBox(),
     dayBanner(d), allDay(d), line || (C.dayLabel(C.dayInfo(S, d)) ? null : S.classes.length ? h('div.card.empty', null, 'No classes today.') : card(row('Add your timetable', 'The alarm and attendance follow it', { onclick: () => importTimetable(), r: ic('right') }))),
     h('h2', null, 'Tasks', h('button.link', { onclick: () => quick() }, 'Add')), tk.length ? card(tk.map(t => taskRow(t, d))) : h('div.card.empty', null, 'Nothing due today.'),
     un.length ? [h('h2', null, 'Mark attendance', un.length > 3 ? h('button.link', { onclick: markSheet }, `All ${un.length}`) : null), card(un.slice(0, 3).map(markRow))] : null,
@@ -122,32 +124,26 @@ function nowBox() {
   return h('div.now1', null, h('div.sm.b.acc', null, 'Do this now'), h('div.tt', null, x.title), h('div.sub.sm', null, [x.of, x.why, `${C.dur(x.free.min)} free${x.free.next ? ` before ${x.free.next}` : ''}`, x.fits ? '' : `start with ${x.work} min`].filter(Boolean).join('. ')),
     h('div.chips.mt', null, h('button.chip.on', { onclick: () => { N.haptic(); mutate(s => { s.focus = { end: Date.now() + x.work * 6e4, title: x.title }; }); toast(`${x.work} minutes. I’ll tell you when time is up.`); } }, ic('play'), `Start ${x.work} min`), h('button.chip', { onclick: () => undoable('Back in two hours', s => { s.later[x.id] = Date.now() + 72e5; }) }, 'Later'), h('button.chip', { onclick: done }, x.project ? 'Update' : 'Done')));
 }
-/* messages from the class group */
-const noticeBar = () => { const n = C.waitingNotices(S).length; return n ? h('button.bar', { onclick: noticeSheet }, h('div.grow', null, h('div.b', null, `${C.plural(n, 'message')} to check`), h('div.sm.sub', null, 'From your class group')), h('span.link', null, 'Open')) : null; };
-const noticeSheet = () => sheet('From your class group', () => {
-  const w = C.waitingNotices(S), a = S.notices.filter(n => n.st === 'added').reverse().slice(0, 10);
-  return [w.length ? w.map(n => h('div.card.msg', null, h('div.b', null, n.title), h('div.sub.sm', null, `${C.noticeWhen(n)}. ${n.from}`), h('div.quote', null, n.text), h('div.chips.mt', null, h('button.chip.on', { onclick: () => undoable(n.kind === 'off' ? 'Marked as not held' : 'Added', s => C.acceptNotice(s, n.id)) }, n.kind === 'off' ? 'Mark not held' : 'Add'), h('button.chip', { onclick: () => undoable('Ignored', s => C.refuseNotice(s, n.id)) }, 'Ignore')))) : h('div.sub', null, 'Nothing to check.'),
-    a.length ? [h('h2', null, 'Added'), card(a.map(n => row(n.title, `${C.noticeWhen(n)}. ${n.from}`, { r: h('button.chip', { onclick: () => undoable('Removed', s => C.refuseNotice(s, n.id)) }, 'Remove') })))] : null];
-}, { live: true });
-function chatSheet() {
-  sheet('Class group messages', ({ draw }) => {
-    if (!N.chat) return h('div.sub', null, 'Update the app first.');
-    const c = JSON.parse(N.chat()), w = S.settings.wa, set = f => { mutate(s => { f(s.settings.wa); }); N.setChat(S.settings.wa.on, JSON.stringify(S.settings.wa.groups)); draw(); }, flip = (k, v) => set(x => { x[k] = x[k].includes(v) ? x[k].filter(y => y !== v) : [...x[k], v]; });
-    const groups = [...new Set([...w.groups, ...c.groups])], people = [...new Set([...w.people, ...w.groups.flatMap(g => c.people[g] || [])])];
-    return [h('div.sub', { css: { 'margin-bottom': '16px' } }, 'Reads WhatsApp notifications from the groups you choose and turns dates into tasks. Messages stay on this phone. Other chats are ignored.'),
-      card(row('Read class groups', null, { b: false, r: sw(w.on, 'Read class groups', () => set(x => { x.on = !x.on; })) }), w.on ? row('Notification access', c.allowed ? 'Allowed' : 'Android asks you to allow this by hand', { b: false, r: c.allowed ? h('span.acc', null, ic('check')) : h('button.chip', { onclick: () => N.ask('chat') }, 'Allow') }) : null),
-      w.on && !c.allowed ? h('div.ans', null, h('div.b', null, 'If Android shows “Restricted setting”'), h('div.sm.sub', null, 'Open the app’s info page, tap the three dots at the top, choose “Allow restricted settings”, and try again.'), h('button.link', { onclick: () => N.ask('app') }, 'Open app info')) : null,
-      w.on ? [h('h2', null, 'Groups'), groups.length ? card(groups.map(g => row(g, null, { b: false, r: sw(w.groups.includes(g), g, () => flip('groups', g)) }))) : h('div.card.empty', null, 'A group shows up here after its next message.')] : null,
-      w.on && w.groups.length ? [h('h2', null, 'Who can add tasks directly'), h('div.sub.sm', { css: { 'margin-bottom': '10px' } }, 'Pick your class representative. Messages from others wait for your OK, and so does every cancelled class.'), people.length ? card(people.map(p => row(p, null, { b: false, r: sw(w.people.includes(p), p, () => flip('people', p)) }))) : h('div.card.empty', null, 'Names show up after their next message.'), h('div.mt'), card(row('Add without asking', 'Only for the people above', { b: false, r: sw(w.auto, 'Add without asking', () => set(x => { x.auto = !x.auto; })) }))] : null];
-  }, { live: true });
+/* a message from the class group, shared or pasted */
+/** Adds what is clear at once, asks about the rest. false when no date was found in it. */
+function shareIn(raw) {
+  load(); const list = C.readShared(S, raw, now()); if (!list.length) return false; const back = new Map();
+  const put = l => { mutate(s => { for (const x of l) back.set(x, C.addShared(s, x)); }); N.haptic(); }, first = list.filter(x => x.sure && !x.have); if (first.length) put(first);
+  sheet('From your message', ({ close, draw }) => [
+    list.map(x => { const on = back.has(x), off = x.kind === 'off'; return h('div.card.msg', null, h('div.sm.b', { cls: on ? 'acc' : 'sub' }, x.have ? off ? 'Already marked as not held' : 'Already in your tasks' : on ? off ? 'Marked as not held' : x.exam ? 'Added to tasks, as an exam' : 'Added to tasks' : off ? 'Class cancelled?' : 'Not added yet'), h('div.b', null, x.title), h('div.sub.sm', null, [C.sharedWhen(x), x.from].filter(Boolean).join('. ')),
+      x.have ? null : h('div.chips.mt', null, on ? h('button.chip', { onclick: () => { const f = back.get(x); back.delete(x); mutate(f); draw(); } }, 'Undo') : h('button.chip.on', { onclick: () => { put([x]); draw(); } }, off ? 'Mark not held' : 'Add'))); }),
+    h('div.quote', null, list.length > 1 || raw.length > 400 ? `${raw.trim().slice(0, 400)}${raw.trim().length > 400 ? '…' : ''}` : raw.trim()), h('div.btns', null, h('button.btn', { onclick: close }, 'OK'))]);
+  return true;
 }
+const shareHelp = () => sheet('Add from WhatsApp', () => [h('div.sub', { css: { 'margin-bottom': '16px' } }, 'Send a message from your class group to Dayline. It finds the work, the date and the time.'),
+  card(row('Copy and paste', 'Hold the message in WhatsApp and tap Copy. Then open the add box here or on the home screen and tap Paste a message.'), row('Share', 'If WhatsApp offers Share for the message, choose Dayline.')),
+  h('div.sub.sm.mt', null, 'Clear messages are added at once, with Undo. Questions, changes and cancelled classes wait for your tap.')]);
 /* two minutes in the evening */
 const eveningOpen = () => S.checked !== today() && S.settings.evening && C.hm(now()) >= S.settings.evening;
 function checkSheet() {
   sheet('Evening check', ({ close }) => {
-    const T = today(), tm = C.addDays(T, 1), un = C.unmarked(S, now(), 7), open = C.ranked(S, T).filter(t => t.date && t.date <= T), a = C.smartAlarm(S, tm), cls = C.classesOn(S, tm), bag = C.carry(S, tm), due = C.ranked(S, tm).filter(t => t.date === tm), w = C.waitingNotices(S).length, lab = C.dayLabel(C.dayInfo(S, tm)), move = (t, d) => undoable(`Moved to ${C.relDay(d, T).toLowerCase()}`, s => { s.tasks.find(x => x.id === t.id).date = d; });
+    const T = today(), tm = C.addDays(T, 1), un = C.unmarked(S, now(), 7), open = C.ranked(S, T).filter(t => t.date && t.date <= T), a = C.smartAlarm(S, tm), cls = C.classesOn(S, tm), bag = C.carry(S, tm), due = C.ranked(S, tm).filter(t => t.date === tm), lab = C.dayLabel(C.dayInfo(S, tm)), move = (t, d) => undoable(`Moved to ${C.relDay(d, T).toLowerCase()}`, s => { s.tasks.find(x => x.id === t.id).date = d; });
     return [un.length ? [h('h2', null, 'Attendance', h('button.link', { onclick: () => undoable('Marked as attended', s => { for (const x of C.unmarked(s, now(), 7)) s.att[C.attKey(x.date, x.c)] = 'P'; }) }, `Attended all ${un.length}`)), card(un.map(markRow))] : null,
-      w ? noticeBar() : null,
       open.length ? [h('h2', null, 'Not finished'), card(open.map(t => h('div.row', { css: { 'flex-wrap': 'wrap' } }, h('button.grow', { css: { 'min-width': '130px' }, onclick: () => taskSheet(t) }, h('div.b', null, t.title), h('div.sub.sm', null, C.priority(t, T).why)), h('div.chips', null, h('button.chip', { onclick: () => undoable('Done', s => C.toggleTask(s, t.id, T)) }, 'Done'), h('button.chip', { onclick: () => move(t, tm) }, 'Tomorrow')))))] : null,
       h('h2', null, 'Tomorrow'), card(row(cls.length ? `${C.plural(cls.length, 'class')}, ${C.fmt(cls[0].s)} to ${C.fmt(cls[cls.length - 1].e)}` : lab || 'No classes', due.length ? `Due: ${due.slice(0, 3).map(t => t.title).join(', ')}` : 'Nothing due'), row(a.t ? `Alarm at ${C.fmt(a.t)}` : 'No alarm', a.why, { onclick: () => alarmDay(tm), r: h('span.link', null, 'Change') }), bag.length ? row('Take with you', bag.join(', ')) : null),
       C.dow(T) === 0 && S.projects.some(p => !p.done) ? [h('h2', null, 'Three projects for this week'), card(S.projects.filter(p => !p.done).map(activeRow))] : null,
@@ -207,7 +203,7 @@ function taskSheet(t) {
   sheet(old ? 'Task' : 'New task', ({ close }) => {
     const ti = inp('text', v.title), da = inp('date', v.date), tm = inp('time', v.time), re = sel([['', 'Does not repeat'], ['daily', 'Every day'], ['weekly', 'Every week']], v.repeat || ''), pr = sel([['', 'Automatic'], ['high', 'High'], ['low', 'Low']], v.pri || ''), le = sel([['', old ? `About ${C.dur(C.taskMins({ ...v, mins: 0 }))}` : 'Automatic'], ...[10, 15, 30, 60, 90, 120, 180].map(x => [x, C.dur(x)])], v.mins || ''), ex = { on: !!v.exam }, x = sw(ex.on, 'This is an exam', () => { ex.on = !ex.on; x.classList.toggle('on', ex.on); x.setAttribute('aria-checked', String(ex.on)); x.dispatchEvent(new Event('change', { bubbles: true })); });
     const save = () => { if (!ti.value.trim()) return toast('Write what to do'); const n = { ...v, title: ti.value.trim(), date: da.value || (tm.value ? today() : null), time: tm.value || null, repeat: re.value || undefined, exam: ex.on, mine: v.src ? true : undefined, pri: pr.value || undefined, mins: +le.value || undefined }; close(); mutate(s => { const i = s.tasks.findIndex(y => y.id === t.id); if (i >= 0) s.tasks[i] = n; else s.tasks.push({ ...n, id: C.uid(), done: null }); }); };
-    return [field('What', ti), h('div.two', null, field('Date', da), field('Time', tm)), old && !t.done ? h('div.sub.sm', { css: { margin: '-6px 0 14px' } }, `Priority now: ${['low', 'medium', 'high'][C.priority(t, today()).level]}. ${C.priority(t, today()).why}`) : null, h('div.two', null, field('Priority', pr), field('Takes', le)), field('Repeat', re), v.src ? [h('div.sub.sm', null, `From ${v.src.from} in ${v.src.g}`), h('div.quote', { css: { 'margin-bottom': '14px' } }, v.src.text)] : null, h('div.row.f', { css: { padding: '0 4px' } }, h('div.grow', null, h('div', null, 'Exam'), h('div.sub.sm', null, 'Counts down, and the alarm follows its time')), x), old && !t.done ? h('button.link', { onclick: () => { close(); focusSheet(t.title); } }, ic('play'), 'Start a focus timer') : null, h('div.btns', null, old ? h('button.btn.bad', { onclick: () => { close(); undoable('Task deleted', s => { s.tasks = s.tasks.filter(y => y.id !== t.id); }); } }, 'Delete') : null, h('button.btn', { onclick: save }, 'Save'))];
+    return [field('What', ti), h('div.two', null, field('Date', da), field('Time', tm)), old && !t.done ? h('div.sub.sm', { css: { margin: '-6px 0 14px' } }, `Priority now: ${['low', 'medium', 'high'][C.priority(t, today()).level]}. ${C.priority(t, today()).why}`) : null, h('div.two', null, field('Priority', pr), field('Takes', le)), field('Repeat', re), v.src ? [h('div.sub.sm', null, v.src.from ? `From ${v.src.from}` : 'From a shared message'), h('div.quote', { css: { 'margin-bottom': '14px' } }, v.src.text)] : null, h('div.row.f', { css: { padding: '0 4px' } }, h('div.grow', null, h('div', null, 'Exam'), h('div.sub.sm', null, 'Counts down, and the alarm follows its time')), x), old && !t.done ? h('button.link', { onclick: () => { close(); focusSheet(t.title); } }, ic('play'), 'Start a focus timer') : null, h('div.btns', null, old ? h('button.btn.bad', { onclick: () => { close(); undoable('Task deleted', s => { s.tasks = s.tasks.filter(y => y.id !== t.id); }); } }, 'Delete') : null, h('button.btn', { onclick: save }, 'Save'))];
   });
 }
 function noteSheet(n) { sheet(n.id ? 'Note' : 'New note', ({ close }) => { const a = h('textarea.in', { rows: 8, value: n.text || '', 'aria-label': 'Note' }); return [a, h('div.btns', null, n.id ? h('button.btn.bad', { onclick: () => { close(); undoable('Note deleted', s => { s.notes = s.notes.filter(y => y.id !== n.id); }); } }, 'Delete') : null, h('button.btn', { onclick: () => { const x = a.value.trim(); close(); if (x) mutate(s => { const o = s.notes.find(y => y.id === n.id); if (o) Object.assign(o, { text: x, at: Date.now() }); else s.notes.push({ id: C.uid(), text: x, at: Date.now() }); }); } }, 'Save'))]; }); }
@@ -330,16 +326,23 @@ function quick(pre = '') {
       said = kind ? '' : S.settings.lock && MODE === 'quick' ? '' : C.answer(text, S, now(), visible()) || ''; const p = cur(), T = today();
       if (said) { out.replaceChildren(h('div.ans', null, said), h('div.btns', null, h('button.btn.alt', { onclick: () => { kind = 'task'; show(); } }, 'Save as a task'), h('button.btn', { onclick: () => N.speak(said) }, ic('vol'), 'Read out'))); return; }
       out.replaceChildren(...[chips([['task', 'Task'], ['event', 'Event'], ['alarm', 'Alarm'], ['note', 'Note']], p.kind, k => { kind = k; show(); }),
-        text.trim() ? h('div.ans', null, h('div.b', null, p.title || '…'), h('div.sub.sm', null, p.kind === 'note' ? 'Note' : [p.date ? C.relDay(p.date, T) : p.kind === 'alarm' && p.time ? (p.time > C.hm(now()) ? 'Today' : 'Tomorrow') : 'No date', p.time ? C.fmt(p.time) + (p.end ? ` to ${C.fmt(p.end)}` : '') : '', p.exam && p.kind === 'task' ? 'exam' : '', p.kind === 'event' ? 'Google Calendar' : ''].filter(Boolean).join(', '))) : h('div.sub.sm.mt', null, 'Tap the mic and say it: “I have a quiz on Monday at 10”. Or ask: “When am I free tomorrow?”'),
+        text.trim() ? h('div.ans', null, h('div.b', null, p.title || '…'), h('div.sub.sm', null, p.kind === 'note' ? 'Note' : [p.date ? C.relDay(p.date, T) : p.kind === 'alarm' && p.time ? (p.time > C.hm(now()) ? 'Today' : 'Tomorrow') : 'No date', p.time ? C.fmt(p.time) + (p.end ? ` to ${C.fmt(p.end)}` : '') : '', p.exam && p.kind === 'task' ? 'exam' : '', p.kind === 'event' ? 'Google Calendar' : ''].filter(Boolean).join(', '))) : [h('div.sub.sm.mt', null, 'Tap the mic and say it: “I have a quiz on Monday at 10”. Or ask: “When am I free tomorrow?”'), N.clip ? h('div.chips.mt', null, h('button.chip', { onclick: paste }, 'Paste a message')) : null],
         text.trim() && p.kind !== 'note' ? h('div.chips.mt', null, [['Today', T], ['Tomorrow', C.addDays(T, 1)], [C.DOW[C.dow(C.addDays(T, 7))].slice(0, 3) + ' next week', C.addDays(T, 7)]].map(([n, d]) => h('button.chip', { cls: p.date === d ? 'on' : '', onclick: () => { over.date = d; show(); } }, n))) : null,
         h('div.btns', null, h('button.btn', { onclick: save, disabled: !text.trim() }, p.kind === 'event' ? 'Next' : 'Save'))].filter(Boolean));
     };
+    /** A message instead of a short line: read it as one. true when it was taken. */
+    const message = t => { if (!t || !(/\n/.test(t.trim()) || t.length > 60 || /^\[\d/.test(t)) || !shareIn(t)) return false; me.drop(); return true; };
+    const paste = () => { const t = N.clip().trim(); if (!t) return toast('Nothing is copied yet'); if (shareIn(t)) return me.drop(); text = t.replace(/\s+/g, ' ').slice(0, 300); i.value = text; show(); toast('No date found. Add one, then save.'); };
+    i.addEventListener('beforeinput', e => { if (/^insert(FromPaste|Text|ReplacementText)$/.test(e.inputType) && message(e.data ?? e.dataTransfer?.getData('text/plain'))) e.preventDefault(); });
     i.addEventListener('input', () => { if (added) toast('Taken out again. Save to add it.'); unadd(); text = i.value; over = {}; show(); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
     heard = t => { clearTimeout(timer); kind = null; added = false; text = t; i.value = t; over = {}; show(); if (said) N.speak(said); else auto(); };
     const focus = () => { if (added) return; i.focus(); N.keyboard(); }; typing = focus; setTimeout(focus, 80); show();
     return [h('div.ask', null, i, h('button.ic', { 'aria-label': 'Speak', onclick: () => { clearTimeout(timer); N.listen(); } }, ic('mic'))), out];
   }, { onclose: () => { clearTimeout(timer); heard = typing = null; }, clean: () => !!said || added || !text.trim() });
 }
+
+/** Text that another app handed over. With no date in it, it goes into the add box to be completed. */
+function fromShare() { const t = (N.shared?.() || '').trim(); if (!t) return false; for (const x of [...stack]) x.drop(); if (!shareIn(t)) { quick(t.replace(/\s+/g, ' ').slice(0, 300)); toast('No date found. Add one, then save.'); } return true; }
 
 /* ---------- settings, setup ---------- */
 const NEED = [['notif', 'Notifications', 'For the alarm screen and reminders'], ['full', 'Show over the lock screen', 'So the alarm opens by itself'], ['battery', 'Run without battery limits', 'So Samsung never puts the alarm to sleep'], ['cal', 'Calendar', 'To show and add Google Calendar events'], ['install', 'Install its own updates', 'Only updates signed for this app are accepted']];
@@ -371,7 +374,7 @@ function importCalendar(after) {
     sheet('Check the dates', ({ close }) => [h('div.sub', null, `${C.fmtDate(cal.start)} to ${C.fmtDate(cal.end)} ${cal.end.slice(0, 4)}, ${teach} teaching days`), cal.warnings.length ? h('div.bar.w.mt', null, cal.warnings.slice(0, 3).join(' ')) : null, h('div.mt'), card(sp.map(x => row(x.name, x.from === x.to ? C.fmtDate(x.from) : `${C.fmtDate(x.from)} to ${C.fmtDate(x.to)}`, { r: h('span.sub.sm', null, { holiday: 'Holiday', nt: 'No classes', break: 'Break', exam: 'Exams', swap: 'Classes held' }[x.kind]) }))), h('div.btns', null, h('button.btn', { onclick: () => { close(); mutate(s => { s.cal = cal; }); toast('Calendar saved'); after?.(); } }, 'Use this calendar'))]);
   });
 }
-function restore() { pickFile(async f => { const o = JSON.parse(await f.text()); if (!o || o.app !== 'dayline' || !Array.isArray(o.state?.tasks) || !Array.isArray(o.state?.classes)) throw new Error('This is not a Dayline backup.'); confirm('Replace everything with this backup?', 'Replace', () => undoable('Backup restored', s => { const n = C.upgrade(o.state); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, n); N.setLock(n.settings.lock); N.setChat?.(n.settings.wa.on, JSON.stringify(n.settings.wa.groups)); })); }); }
+function restore() { pickFile(async f => { const o = JSON.parse(await f.text()); if (!o || o.app !== 'dayline' || !Array.isArray(o.state?.tasks) || !Array.isArray(o.state?.classes)) throw new Error('This is not a Dayline backup.'); confirm('Replace everything with this backup?', 'Replace', () => undoable('Backup restored', s => { const n = C.upgrade(o.state); for (const k of Object.keys(s)) delete s[k]; Object.assign(s, n); N.setLock(n.settings.lock); })); }); }
 const LEADS = [45, 60, 75, 90, 105, 120].map(m => [m, C.dur(m)]);
 function settings() {
   sheet('Settings', ({ draw }) => {
@@ -380,7 +383,7 @@ function settings() {
     return [h('h2', null, 'You and your semester'), card(text(st.name, 'Name', v => set('name', v)), row('Timetable', S.classes.length ? `${S.group}, ${C.plural(S.classes.length, 'class')} a week` : 'CSV file', { b: false, r: h('button.chip', { onclick: () => importTimetable(draw) }, S.classes.length ? 'Replace' : 'Import') }), row('Academic calendar', S.cal ? `Until ${C.fmtDate(S.cal.end)} ${S.cal.end.slice(0, 4)}` : 'PDF file', { b: false, r: h('button.chip', { onclick: () => importCalendar(draw) }, S.cal ? 'Replace' : 'Import') }), pick('min', 'Attendance needed', [60, 65, 70, 75, 80, 85, 90].map(x => [x, x + '%']), 1)),
       h('h2', null, 'Mornings'), card(pick('lead', 'Before first class', LEADS.some(x => x[0] === st.lead) ? LEADS : [...LEADS, [st.lead, C.dur(st.lead)]].sort((a, b) => a[0] - b[0]), 1), time('holidayWake', 'Holidays', 'Rings unless you skip it the night before'), time('examWake', 'Exam period'), time('weekend', 'Weekends', 'Leave empty for no alarm'), pick('snooze', 'Snooze', [5, 10, 15].map(x => [x, x + ' min']), 1), T('speak', 'Read the brief aloud', 'After you turn the alarm off')),
       h('h2', null, 'Reminders'), card(time('evening', 'Evening summary', 'Tomorrow’s classes, tasks and alarm'), T('bedtime', 'Bedtime reminder', 'Based on tomorrow’s alarm'), st.bedtime ? pick('sleepHrs', 'Sleep', [6, 6.5, 7, 7.5, 8, 8.5, 9].map(x => [x, x + ' hours']), 1) : null, pick('classAlert', 'Before the first class of a stretch', [[0, 'Off'], [5, '5 min'], [10, '10 min'], [15, '15 min']], 1), T('attAsk', 'Ask about attendance', 'After each class'), T('quiet', 'Vibrate during class', 'Stays on between back-to-back classes. Alarms still ring'), pick('taskBefore', 'Before a task is due', [[15, '15 min'], [30, '30 min'], [60, '1 hour'], [120, '2 hours']], 1), pick('nudge', 'Quiet projects', [[0, 'Off'], [5, '5 days'], [7, '1 week'], [14, '2 weeks']], 1)),
-      h('h2', null, 'WhatsApp'), card(row('Class group messages', st.wa.on ? st.wa.groups.length ? st.wa.groups.join(', ') : 'Choose your group' : 'Turn dates in messages into tasks', { b: false, r: ic('right'), onclick: chatSheet })),
+      h('h2', null, 'WhatsApp'), card(row('Add from WhatsApp', 'Turn class group messages into tasks', { b: false, r: ic('right'), onclick: shareHelp })),
       cals.length ? [h('h2', null, 'Google Calendar'), card(pick('calId', 'Add events to', cals.filter(c => c.write).map(c => [c.id, c.name]), 1), cals.map(c => row(c.name, c.acc === c.name ? null : c.acc, { b: false, r: sw(!st.hidden.includes(c.id), c.name, () => set('hidden', st.hidden.includes(c.id) ? st.hidden.filter(x => x !== c.id) : [...st.hidden, c.id])) })))] : null,
       h('h2', null, 'Privacy and backup'), card(info.bio ? T('lock', 'Lock with fingerprint', 'Also hides the app in recent apps') : null, row('Save a backup', S.backup ? `Last saved ${stale ? C.plural(stale, 'day') + ' ago' : 'today'}. Not encrypted` : 'A file with all your data. Not encrypted', { b: false, r: h('button.chip', { onclick: () => N.exportFile(`dayline-${today()}.json`, JSON.stringify({ app: 'dayline', state: S })) }, 'Save') }), row('Restore a backup', null, { b: false, r: h('button.chip', { onclick: restore }, 'Open') })),
       h('h2', null, 'App'), card(pick('theme', 'Appearance', [['auto', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']]), row('Permissions', null, { b: false, r: ic('right'), onclick: permSheet }), row('Focus timer', null, { b: false, r: ic('right'), onclick: () => focusSheet() }), row('Check for updates', waiting() ? `Version ${info.shell}.${RUN}. ${info.shell}.${info.web} starts when you reopen the app` : `Version ${info.shell}.${RUN}`, { b: false, r: ic('right'), onclick: () => { hushed = false; toast('Checking'); N.checkUpdate(); } }))];
@@ -407,20 +410,20 @@ function render() {
   $('#app').replaceChildren(h('main.page', null, PAGES[tab][0]()), h('button.add', { 'aria-label': 'Add or ask', onclick: () => quick() }, ic('plus')), h('nav', null, Object.entries(PAGES).map(([k, [, n, i]]) => h('button', { cls: tab === k ? 'on' : '', 'aria-current': tab === k ? 'page' : null, onclick: () => go(k) }, ic(i), n))));
   for (const x of stack) if (x.live) x.draw();
 }
-function route(r) { const [a, b] = String(r || '').split('/'), day = /^\d{4}-\d\d-\d\d$/.test(b) ? b : null; if (a === 'alarm') { go('alarm'); if (day) alarmDay(day); } else if (a === 'day' && day) { calDay = day; calMonth = day.slice(0, 7); go('cal'); } else if (a === 'quick') quick(); else if (a === 'check') { go('today'); checkSheet(); } else if (a === 'notices') { go('today'); noticeSheet(); } else if (PAGES[a]) go(a); }
+function route(r) { const [a, b] = String(r || '').split('/'), day = /^\d{4}-\d\d-\d\d$/.test(b) ? b : null; if (a === 'alarm') { go('alarm'); if (day) alarmDay(day); } else if (a === 'day' && day) { calDay = day; calMonth = day.slice(0, 7); go('cal'); } else if (a === 'quick') quick(); else if (a === 'check') { go('today'); checkSheet(); } else if (PAGES[a]) go(a); }
 const refresh = () => { load(); loadCal(); if (!takeInbox()) plan(); render(); };
 window.dayline = { on(name, data) {
   if (name === 'resume') refresh(); else if (name === 'changed') { load(); render(); }
   else if (name === 'perm') { loadCal(); plan(); render(); if (MODE === 'quick') for (const x of stack) x.draw(); }
   else if (name === 'back') { if (stack.length) stack[stack.length - 1].leave(); else if (tab !== 'today') go('today'); else N.close(); }
   else if (name === 'focus') { if (MODE === 'quick' && !document.activeElement?.matches('input,select,textarea')) typing?.(); else if (MODE === 'quick') N.keyboard(); }
-  else if (name === 'heard') heard?.(String(data)); else if (name === 'route') route(data); else if (name === 'theme') theme();
+  else if (name === 'heard') heard?.(String(data)); else if (name === 'shared') fromShare(); else if (name === 'route') route(data); else if (name === 'theme') theme();
   else if (name === 'exported') { mutate(s => { s.backup = today(); }); toast('Backup saved'); }
   else if (name === 'update') { const silent = hushed; hushed = false; if (data === 'apk') { update = true; render(); } else if (data === 'web' || data === 'none') { loadCal(); if (waiting()) { render(); toast(`Version ${info.shell}.${info.web} is ready. Close the app and open it again.`, () => N.close(), 'Close'); } else if (!silent) toast('You have the newest version'); } else if (data === 'fail' && !silent) toast('Could not check for updates'); }
 } };
 
 load(); loadCal(); RUN = info.web; theme();
 if (MODE === 'headless') { if (!takeInbox()) mutate(s => C.tidy(s, now()), true); pushPlan(); N.done(); }
-else if (MODE === 'quick') { document.body.classList.add('quick'); quick(); if (Q.get('mic')) N.listen(); }
+else if (MODE === 'quick') { document.body.classList.add('quick'); if (!fromShare()) quick(); if (Q.get('mic')) N.listen(); }
 else { document.addEventListener('visibilitychange', () => { if (document.hidden && planTimer) pushPlan(); }); takeInbox(); render(); plan(); setTimeout(() => { hushed = true; N.checkUpdate(); }, 2500); /* the phone side may have told about an update before this page could listen */ for (const t of [4000, 15000]) setTimeout(pushPlan, t); if (!S.setup) setup(); if (Q.get('r')) route(Q.get('r')); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); setInterval(() => { if (!document.hidden && !stack.length && (tab === 'today')) render(); }, 60000); }
 N.ready();

@@ -1,4 +1,4 @@
-// Turns messages from the class group into tasks. Runs on the phone; the text is only ever treated as data.
+// Turns messages that the person shares or pastes into tasks. Runs on the phone; the text is only ever treated as data.
 import { parseQuick, addDays, diffDays, iso, uid, classesOn, attKey, subjName, DOW, dow, fmt, fmtDate } from './core.js';
 
 const WORK = /\b(assignments?|homework|submit|submission|submitted|report|lab ?file|file|project|ppt|presentation|worksheet|form|register|registration|apply|fees?|pay(?:ment)?|deadline|last date|due|bring|carry|upload|evaluation|practical|viva|quiz|test|exam|mst|est|meeting|seminar|workshop|lecture|session|visit|orientation|jama|copy check)\b/i;
@@ -56,36 +56,32 @@ export function readNotice(text, sent, s) {
 const words = t => new Set(t.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length > 2 && !['the', 'for', 'and', 'submission', 'submit', 'reminder'].includes(w)));
 function same(a, b) { if (a.date !== b.date) return false; const x = words(a.title), y = words(b.title), n = [...x].filter(w => y.has(w)).length; return n >= Math.max(1, Math.min(x.size, y.size) * .6); }
 
-/** A message from a chosen group. From the class representative, clear ones are added at once; the rest wait for a yes. */
-export function takeNotice(s, a, now) {
-  const w = s.settings.wa, g = String(a.g || ''), from = String(a.from || ''), text = String(a.text || '').slice(0, 1500);
-  if (!w.on || !w.groups.includes(g) || !text) return; const trusted = w.people.includes(from), sent = new Date(Math.min(now.getTime(), +a.t || now.getTime()));
-  if (now - sent > 3 * 864e5) return;
-  for (const x of readNotice(text, sent, s)) {
+/** WhatsApp puts "[05/01, 6:38 pm] Riya: " before each message when several are copied. -> [{from, sent, text}] */
+const HEAD = /^\[(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?, (\d{1,2}):(\d\d)(?::\d\d)?[\s\u202f]?([ap]\.?m\.?)?\] ([^:\n]{1,80}): /gim;
+export function messagesIn(text, now) {
+  const t = String(text || '').replace(/\r/g, '').slice(0, 6000), h = [...t.matchAll(HEAD)]; if (!h.length) return t.trim() ? [{ from: '', sent: now, text: t.trim() }] : [];
+  return h.slice(0, 30).map((m, k) => {
+    let d = +m[1], mo = +m[2], H = +m[4]; if (mo > 12 && d <= 12) [d, mo] = [mo, d]; const pm = m[6]?.[0].toLowerCase(); if (pm) H = H % 12 + (pm === 'p' ? 12 : 0);
+    let y = m[3] ? +m[3] % 100 + 2000 : now.getFullYear(), at = new Date(y, mo - 1, d, H, +m[5]); if (!m[3] && at - now > 864e5) at = new Date(--y, mo - 1, d, H, +m[5]);
+    return { from: m[7].trim(), sent: mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && at <= now && now - at < 60 * 864e5 ? at : now, text: t.slice(m.index + m[0].length, h[k + 1]?.index).trim() };
+  });
+}
+/** What a shared message asks for: [{kind, title, date, time, exam, sure, keys, have, from, text}]. have: it is in the app already. */
+export function readShared(s, text, now) {
+  const out = [], today = iso(now);
+  for (const m of messagesIn(text, now)) for (const x of readNotice(m.text, m.sent, s)) {
+    if (x.date < today || out.length >= 12) continue;
     if (x.kind === 'off') {
       const day = classesOn(s, x.date).filter(c => !x.type || c.type === x.type), hit = x.code ? day.filter(c => c.code === x.code && (!x.time || c.s === x.time)) : x.time ? day.filter(c => c.s === x.time) : [];
-      if (!hit.length || hit.every(c => s.att[attKey(x.date, c)])) continue;
-      x.keys = hit.map(c => attKey(x.date, c)); x.title = `No ${subjName(s, hit[0].code)} on ${DOW[dow(x.date)]} at ${hit.map(c => fmt(c.s)).join(', ')}`;
-    } else if (s.tasks.some(t => same(t, x))) continue;
-    if (s.notices.some(n => n.date === x.date && n.kind === x.kind && same(n, x))) continue;
-    // limits, so that nobody can flood the list: 6 automatic tasks a day, 5 open questions for anybody else
-    if (!trusted && s.notices.filter(n => n.st === 'new' && n.from === from).length >= 5) continue;
-    const room = s.notices.filter(n => n.auto && n.at > now.getTime() - 864e5).length < 6;
-    if (trusted && s.notices.filter(n => n.st === 'new' && n.from === from).length >= 15) continue;
-    const n = { id: uid(), ...x, g, from, text, at: now.getTime(), st: 'new' }; s.notices.push(n);
-    if (trusted && x.sure && w.auto && room) acceptNotice(s, n.id, true);
+      if (!hit.length) continue; x.keys = hit.map(c => attKey(x.date, c)); x.title = `No ${subjName(s, hit[0].code)} on ${DOW[dow(x.date)]} at ${hit.map(c => fmt(c.s)).join(', ')}`; x.have = hit.every(c => s.att[attKey(x.date, c)] === 'C');
+    } else x.have = s.tasks.some(t => same(t, x));
+    if (!out.some(o => o.kind === x.kind && same(o, x))) out.push({ ...x, from: m.from, text: m.text.slice(0, 1500) });
   }
-  while (s.notices.length > 40) { const old = now.getTime() - 864e5, i = [n => n.st === 'no', n => n.st === 'added' && n.at < old, n => n.st === 'new' && !w.people.includes(n.from), n => n.st === 'added'].map(f => s.notices.findIndex(f)).find(k => k >= 0) ?? 0; s.notices.splice(i, 1); }
+  return out;
 }
-export function acceptNotice(s, id, auto) {
-  const n = s.notices.find(x => x.id === id); if (!n || n.st === 'added') return; n.st = 'added'; n.auto = !!auto;
-  if (n.kind === 'off') for (const k of n.keys) s.att[k] = 'C';
-  else { n.task = uid(); s.tasks.push({ id: n.task, title: n.title, date: n.date, time: n.time, exam: n.exam, done: null, src: { g: n.g, from: n.from, text: n.text } }); }
+/** Puts one found item into the app. -> the way back */
+export function addShared(s, x) {
+  if (x.kind === 'off') { const was = Object.fromEntries(x.keys.map(k => [k, s.att[k]])); for (const k of x.keys) s.att[k] = 'C'; return q => { for (const k of x.keys) if (q.att[k] === 'C') { if (was[k]) q.att[k] = was[k]; else delete q.att[k]; } }; }
+  const id = uid(); s.tasks.push({ id, title: x.title, date: x.date, time: x.time, exam: !!x.exam, done: null, src: { from: x.from, text: x.text } }); return q => { q.tasks = q.tasks.filter(t => t.id !== id); };
 }
-export function refuseNotice(s, id) {
-  const n = s.notices.find(x => x.id === id); if (!n) return;
-  if (n.st === 'added') { if (n.kind === 'off') { for (const k of n.keys) if (s.att[k] === 'C') delete s.att[k]; } else s.tasks = s.tasks.filter(t => t.id !== n.task); }
-  n.st = 'no';
-}
-export const waitingNotices = s => s.notices.filter(n => n.st === 'new');
-export const noticeWhen = n => `${fmtDate(n.date)}${n.time && n.kind !== 'off' ? `, ${fmt(n.time)}` : ''}`;
+export const sharedWhen = n => `${fmtDate(n.date)}${n.time && n.kind !== 'off' ? `, ${fmt(n.time)}` : ''}`;

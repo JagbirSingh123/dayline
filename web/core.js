@@ -1,6 +1,6 @@
 // Pure logic: no DOM, no phone calls. Everything here runs in the tests too.
-import { takeNotice, acceptNotice, refuseNotice, waitingNotices, noticeWhen } from './notices.js';
-export { acceptNotice, refuseNotice, waitingNotices, noticeWhen };
+import { readShared, addShared, sharedWhen } from './notices.js';
+export { readShared, addShared, sharedWhen };
 export const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MIN = 60000, DAY = 86400000;
@@ -35,21 +35,20 @@ export const TYPE = { L: 'Lecture', T: 'Tutorial', P: 'Lab' };
 /* ---------- state ---------- */
 export const fresh = () => ({
   v: 1, setup: false, group: '', classes: [], subjects: {}, cal: null, tasks: [], notes: [], projects: [],
-  alarms: [], over: {}, att: {}, wakeLog: [], focus: null, notices: [], later: {}, checked: '',
+  alarms: [], over: {}, att: {}, wakeLog: [], focus: null, later: {}, checked: '',
   settings: {
     name: '', lead: 75, evening: '21:30', weekend: '', holidayWake: '08:30', examWake: '07:00', min: 75,
     classAlert: 10, attAsk: true, quiet: true, speak: true, bedtime: true, sleepHrs: 7.5, nudge: 7, taskBefore: 30,
     calId: null, hidden: [], lock: false, theme: 'auto', snooze: 5, focusMins: 25,
-    wa: { on: false, groups: [], people: [], auto: true },
   },
 });
 export const upgrade = s => {
   const f = fresh(); if (!s || typeof s !== 'object') return f;
   const o = { ...f, ...s, settings: { ...f.settings, ...(s.settings || {}) } }, kind = v => Array.isArray(v) ? 'a' : v === null ? 'n' : typeof v;
   for (const k of Object.keys(f)) if (['a', 'object'].includes(kind(f[k])) && kind(o[k]) !== kind(f[k])) o[k] = f[k]; // a damaged backup must not break the screens
-  for (const k of ['classes', 'tasks', 'notes', 'projects', 'alarms', 'notices', 'wakeLog']) o[k] = o[k].filter(x => kind(x) === 'object');
+  for (const k of ['classes', 'tasks', 'notes', 'projects', 'alarms', 'wakeLog']) o[k] = o[k].filter(x => kind(x) === 'object');
   if (o.cal && !(kind(o.cal) === 'object' && kind(o.cal.days) === 'object' && typeof o.cal.start === 'string' && typeof o.cal.end === 'string')) o.cal = null;
-  o.settings.wa = { ...f.settings.wa, ...(kind(o.settings.wa) === 'object' ? o.settings.wa : {}) };
+  delete o.notices; delete o.settings.wa; // from version 2
   const live = o.projects.filter(p => !p.done); if (live.length && live.every(p => p.active === undefined)) live.sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).forEach((p, i) => { p.active = i < 3; });
   return o;
 };
@@ -324,7 +323,6 @@ export function buildPlan(s, now, cev = []) {
       for (const p of staleProjects(s, d).slice(0, 2)) lines.push(`${p.name}: no update in ${diffDays(p.touched, d)} days`);
       lines.push(a.t ? `Alarm: ${fmt(a.t)}` : 'No alarm set'); if (un) lines.push(`${plural(un, 'class')} not marked today`);
       if (dow(d) === 0 && s.projects.some(p => !p.done)) lines.push('New week: pick your three projects');
-      const wait = waitingNotices(s).length; if (wait) lines.push(`${plural(wait, 'message')} from the class group to check`);
       const actions = [];
       if (a.t) actions.push(a.ask ? ['Skip alarm', { act: 'over', date: tm, t: 'off' }] : ['No alarm', { act: 'over', date: tm, t: 'off' }], ['Change alarm', { open: 'alarm/' + tm }]);
       else actions.push(['Set alarm', { open: 'alarm/' + tm }]);
@@ -332,8 +330,6 @@ export function buildPlan(s, now, cev = []) {
       ev(at, { id: 'evening', ch: 'evening', title: `Tomorrow: ${b.cls.length ? plural(b.cls.length, 'class') : dayLabel(i) || 'no classes'}, ${plural(due.length, 'task')}`, text: lines[0], lines, actions, open: 'check' });
     }
   }
-  for (const n of s.notices) if (n.at > t0 - 5 * MIN && n.st !== 'no' && (n.st === 'new' || n.auto)) // told once, right away
-    ev(n.at, { id: 'wa-' + n.id, ch: 'task', title: n.st === 'added' ? `Added: ${n.title}` : n.title, text: `${noticeWhen(n)}. From ${n.from} in ${n.g}`, until: n.at + 12 * 3600000, open: n.st === 'new' ? 'notices' : 'lists', actions: n.st === 'added' ? [['Undo', { act: 'waNo', id: n.id }]] : [[n.kind === 'off' ? 'Mark not held' : 'Add', { act: 'waYes', id: n.id }], ['Ignore', { act: 'waNo', id: n.id }]] });
   if (s.focus && s.focus.end > t0) ev(s.focus.end, { id: 'focus', ch: 'task', title: 'Focus time is up', text: s.focus.title || 'Take a short break.' });
   events.sort((a, b) => a.at - b.at);
   const marks = new Set([t0]);
@@ -362,9 +358,6 @@ function applyAct(s, a, now) {
     if (a.act === 'att' && /^\d{4}-\d\d-\d\d\|\d\d:\d\d\|/.test(a.key) && 'PAC'.includes(a.v)) s.att[a.key] = a.v;
     else if (a.act === 'attAll') { for (const c of classesOn(s, a.date)) s.att[attKey(a.date, c)] ||= 'P'; }
     else if (a.act === 'done') { if (s.tasks.some(t => t.id === a.id && !t.done)) toggleTask(s, a.id, iso(now)); } // a second tap must not undo the first
-    else if (a.act === 'wa') takeNotice(s, a, now);
-    else if (a.act === 'waYes') acceptNotice(s, a.id);
-    else if (a.act === 'waNo') refuseNotice(s, a.id);
     else if (a.act === 'over') s.over[a.date] = a.t;
     else if (a.act === 'woke') {
       if (String(a.id).startsWith('smart-')) { s.wakeLog = s.wakeLog.filter(l => l.d !== a.id.slice(6)); s.wakeLog.push({ d: a.id.slice(6), n: a.n || 0, at: a.at }); s.wakeLog = s.wakeLog.slice(-60); }
@@ -377,7 +370,6 @@ export function tidy(s, now) { // keep the file small
   s.tasks = s.tasks.filter(t => !t.done || t.done > old);
   for (const d of Object.keys(s.over)) if (d < old) delete s.over[d];
   s.alarms = s.alarms.filter(a => !a.date || a.date >= old);
-  s.notices = s.notices.filter(n => n.at > now.getTime() - 14 * DAY && !(n.st === 'new' && n.date < iso(now)));
   for (const k of Object.keys(s.later)) if (s.later[k] < now.getTime()) delete s.later[k];
 }
 

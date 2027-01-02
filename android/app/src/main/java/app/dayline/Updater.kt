@@ -88,7 +88,11 @@ object Updater {
 
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) != PackageInstaller.STATUS_PENDING_USER_ACTION) return
+        val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
+        if (st != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val why = when (st) { PackageInstaller.STATUS_SUCCESS -> return; PackageInstaller.STATUS_FAILURE_ABORTED -> "The update was cancelled"; PackageInstaller.STATUS_FAILURE_BLOCKED -> "Your phone blocked the update"; PackageInstaller.STATUS_FAILURE_STORAGE -> "Not enough space for the update"; else -> "The update could not be installed" }
+            android.widget.Toast.makeText(c, why, android.widget.Toast.LENGTH_LONG).show(); return
+        }
         i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 }

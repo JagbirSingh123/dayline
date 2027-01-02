@@ -65,14 +65,6 @@ object Clock {
 
     /** Foreground broadcasts: with the screen off, Android would otherwise give the hidden page too little time to finish. */
     private fun tickIntent(c: Context, code: Int, what: String) = PendingIntent.getBroadcast(c, code, Intent(c, TickReceiver::class.java).setAction(what).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), FLAGS)
-    /** Class group messages wait here: a burst is handled once, and never more than once a minute. */
-    fun messages(c: Context) {
-        val now = System.currentTimeMillis(); val last = Store.prefs(c).getLong("waRun", 0).let { if (it > now) 0 else it }
-        val p = Store.prefs(c); if (p.getLong("waDue", 0) in now..now + 60_000) return // already on its way: a busy group must not push it back
-        val at = maxOf(now + 4_000, last + 60_000); p.edit().putLong("waDue", at).apply()
-        c.getSystemService(AlarmManager::class.java).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, tickIntent(c, 15, "messages"))
-    }
-
     private fun ring(c: Context, mode: String) {
         val am = c.getSystemService(AudioManager::class.java); val p = Store.prefs(c)
         try {
@@ -112,7 +104,6 @@ class AlarmReceiver : BroadcastReceiver() {
 
 class TickReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == "messages") { Store.prefs(c).edit().putLong("waRun", System.currentTimeMillis()).remove("waDue").apply(); val r = goAsync(); Headless.run(c) { r.finish() }; return }
         if (Clock.tick(c)) { val r = goAsync(); Headless.run(c) { r.finish() } } }
 }
 
