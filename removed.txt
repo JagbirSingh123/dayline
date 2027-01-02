@@ -1,0 +1,48 @@
+      #1: Reason=alarm_cancelled elapsed=-5s937ms rtc=2027-01-02 13:35:56.263
+      #2: Reason=alarm_cancelled elapsed=-16s927ms rtc=2027-01-02 13:35:45.273
+      #3: Reason=alarm_cancelled elapsed=-20s726ms rtc=2027-01-02 13:35:41.474
+      #4: Reason=alarm_cancelled elapsed=-22s944ms rtc=2027-01-02 13:35:39.257
+      #5: Reason=alarm_cancelled elapsed=-29s222ms rtc=2027-01-02 13:35:32.979
+      #6: Reason=alarm_cancelled elapsed=-40s235ms rtc=2027-01-02 13:35:21.966
+      #7: Reason=alarm_cancelled elapsed=-43s869ms rtc=2027-01-02 13:35:18.331
+      #8: Reason=alarm_cancelled elapsed=-47s356ms rtc=2027-01-02 13:35:14.845
+      #9: Reason=alarm_cancelled elapsed=-54s772ms rtc=2027-01-02 13:35:07.429
+      #10: Reason=alarm_cancelled elapsed=-1m3s714ms rtc=2027-01-02 13:34:58.486
+      #1: Reason=alarm_cancelled elapsed=-2m20s801ms rtc=2027-01-02 13:33:41.400
+      #2: Reason=alarm_cancelled elapsed=-2m20s807ms rtc=2027-01-02 13:33:41.393
+      #3: Reason=alarm_cancelled elapsed=-2m20s809ms rtc=2027-01-02 13:33:41.392
+      #4: Reason=alarm_cancelled elapsed=-2m20s809ms rtc=2027-01-02 13:33:41.392
+      #5: Reason=alarm_cancelled elapsed=-2m20s838ms rtc=2027-01-02 13:33:41.363
+    u0a131:
+      #1: Reason=alarm_cancelled elapsed=-31s67ms rtc=2027-01-02 13:35:31.133
+      #2: Reason=alarm_cancelled elapsed=-31s78ms rtc=2027-01-02 13:35:31.123
+      #3: Reason=alarm_cancelled elapsed=-41s39ms rtc=2027-01-02 13:35:21.162
+      #4: Reason=alarm_cancelled elapsed=-41s68ms rtc=2027-01-02 13:35:21.133
+      #5: Reason=alarm_cancelled elapsed=-42s708ms rtc=2027-01-02 13:35:19.493
+      #6: Reason=alarm_cancelled elapsed=-43s325ms rtc=2027-01-02 13:35:18.876
+      #7: Reason=alarm_cancelled elapsed=-43s338ms rtc=2027-01-02 13:35:18.862
+      #8: Reason=alarm_cancelled elapsed=-43s351ms rtc=2027-01-02 13:35:18.849
+      #9: Reason=alarm_cancelled elapsed=-43s379ms rtc=2027-01-02 13:35:18.822
+      #10: Reason=alarm_cancelled elapsed=-43s411ms rtc=2027-01-02 13:35:18.789
+    u0a168:
+      #1: Reason=alarm_cancelled elapsed=-5s934ms rtc=2027-01-02 13:35:56.266
+      #2: Reason=alarm_cancelled elapsed=-5s937ms rtc=2027-01-02 13:35:56.264
+      #3: Reason=alarm_cancelled elapsed=-16s928ms rtc=2027-01-02 13:35:45.272
+      #4: Reason=alarm_cancelled elapsed=-16s929ms rtc=2027-01-02 13:35:45.272
+      #5: Reason=alarm_cancelled elapsed=-22s944ms rtc=2027-01-02 13:35:39.256
+      #6: Reason=alarm_cancelled elapsed=-22s956ms rtc=2027-01-02 13:35:39.244
+      #7: Reason=alarm_cancelled elapsed=-29s222ms rtc=2027-01-02 13:35:32.978
+      #8: Reason=alarm_cancelled elapsed=-29s223ms rtc=2027-01-02 13:35:32.978
+      #9: Reason=alarm_cancelled elapsed=-40s232ms rtc=2027-01-02 13:35:21.969
+      #10: Reason=alarm_cancelled elapsed=-40s233ms rtc=2027-01-02 13:35:21.967
+    +2s507ms running, 1 wakeups, 1 alarms: u0a131:com.google.android.gms
+    +598ms running, 1 wakeups, 1 alarms: u0a168:com.android.systemui
+    +182ms running, 0 wakeups, 1 alarms: u0a160:com.google.android.apps.wallpaper
+    +61ms running, 1 wakeups, 1 alarms: u0a89:com.android.providers.calendar
+    +26ms running, 4 wakeups, 4 alarms: u0a131:com.google.android.gms
+    +10ms running, 0 wakeups, 3 alarms: u0a131:com.google.android.gms
+    +9ms running, 0 wakeups, 2 alarms: u0a131:com.google.android.gms
+  u0a89:com.android.providers.calendar +61ms running, 1 wakeups:
+  u0a131:com.google.android.gms +2s556ms running, 6 wakeups:
+  u0a160:com.google.android.apps.wallpaper +182ms running, 0 wakeups:
+  u0a168:com.android.systemui +598ms running, 1 wakeups:

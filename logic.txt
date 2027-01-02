@@ -1,0 +1,36 @@
+
+> test
+> TZ=Asia/Kolkata node --test test/*.test.js
+
+✔ typing (5.154863ms)
+✔ attendance numbers (1.060573ms)
+✔ alarm follows the calendar (0.894763ms)
+✔ coming up (0.303128ms)
+✔ plan (3.215582ms)
+✔ inbox ignores bad input (0.33092ms)
+✔ repeat and undo (0.144709ms)
+✔ answers (2.260207ms)
+✔ timetable file (1.229068ms)
+✔ calendar file refuses other PDFs (0.457542ms)
+✔ calendar days (0.285281ms)
+✔ three classes in a row stay on vibrate (2.127987ms)
+✔ class group messages (5.311751ms)
+✔ a shared message (4.456488ms)
+✔ nothing that Google blocks on install (3.745824ms)
+✔ priority and the one thing to do (1.00504ms)
+✔ carry list and one alert per stretch (1.325494ms)
+✔ a cancelled lecture leaves the lab alone (0.2382ms)
+✔ a harmless message can never stop the app (100.164971ms)
+✔ messages cannot pull the alarm into the night (0.442148ms)
+✔ tapping done twice, and a damaged backup (0.598835ms)
+✔ broken entries in a backup (0.634399ms)
+✔ spoken sentences (0.232642ms)
+✔ spoken time ranges (0.051208ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 198.266784

@@ -1,0 +1,49 @@
+started after 43s
+PASS  state saved by the web code
+PASS  plan written
+PASS  alarm registered with the phone, app not restarted
+forced stop 1: 011111111111111111111
+PASS  alarm is registered after forced stop 1
+forced stop 2: 0111111111111111111111
+PASS  alarm is registered after forced stop 2
+forced stop 3: 011111111111111111111
+PASS  alarm is registered after forced stop 3
+forced stop 4: 011111111111111111111
+PASS  alarm is registered after forced stop 4
+  Next alarm clock information: 
+    user:0 pendingSend:false time:1799028300000 = 2027-01-04 02:05:00.000 = +1d12h28m57s800ms
+  
+  64 pending alarms: 
+Starting: Intent { act=android.intent.action.ASSIST cmp=app.dayline/.QuickActivity }
+    topResumedActivity=ActivityRecord{8a89080 u0 app.dayline/.QuickActivity t13}
+  ResumedActivity: ActivityRecord{8a89080 u0 app.dayline/.QuickActivity t13}
+PASS  task added from the quick box
+-- alarm on a locked phone, then attendance
+PASS  alarm is ringing
+PASS  screen turned on
+PASS  alarm sound is playing
+PASS  alarm stopped
+PASS  waking was logged
+PASS  attendance marked from the notification
+-- vibrate through three classes in a row
+before: NORMAL
+PASS  still ringing before the first class
+PASS  vibrate for all three classes (54 readings, 0 wrong)
+PASS  ringing again after the last class
+PASS  sound comes back when the class under way is marked not held (VIBRATE, then NORMAL)
+-- a shared message
+PASS  Dayline is offered for shared text
+PASS  a shared message became a task
+PASS  a second one too, while the first is still open
+PASS  the first was not added twice
+PASS  Undo takes it out
+PASS  an odd message does no harm
+PASS  the app asks for nothing that Google blocks
+-- snooze
+PASS  snoozed
+PASS  snooze registered
+-- restart, before the first unlock
+restarted after 780s
+PASS  alarm rings before the phone is unlocked
+PASS  no crash
+PASS  an update signed with another key is refused
