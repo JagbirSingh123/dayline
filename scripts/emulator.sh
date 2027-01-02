@@ -48,13 +48,13 @@ M=$(( 10#$(date +%H)*60 + 10#$(date +%M) + 2 )); E0=$(( $(date +%s)/60*60 + 120 
 seed state "$(node scripts/seed.mjs rowoff $((M-1)))"; sleep 9; ok "sound comes back when the class under way is marked not held ($A, then $(mode))" '[ "$A" = VIBRATE ] && [ "$(mode)" = NORMAL ]'
 
 say "-- a shared message"
-adb shell input keyevent HOME; seed state "$(node scripts/seed.mjs state)"; sleep 6
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell svc power stayon true; adb shell input keyevent HOME; seed state "$(node scripts/seed.mjs state)"; sleep 6
 share(){ adb shell "am start -a android.intent.action.SEND -t text/plain -n app.dayline/.QuickActivity --es android.intent.extra.TEXT '$1'" >/dev/null; sleep 8; }
 ok "Dayline is offered for shared text" 'adb shell cmd package query-activities -a android.intent.action.SEND -t text/plain | grep -q "app.dayline"'
 share 'Dear all, submit EEE216 lab report by 28 January 5pm'; shot 10-shared; ok "a shared message became a task" 'state | grep -q "\"title\":\"Submit EEE216 lab report\",\"date\":\"[0-9]*-01-28\",\"time\":\"17:00\""'
 adb shell input keyevent HOME; sleep 1; share 'EEE250 file submission on 30 January'; ok "a second one too, while the first is still open" 'state | grep -q "EEE250 file submission"'; ok "the first was not added twice" '[ "$(state | grep -o "Submit EEE216 lab report\",\"date" | wc -l)" = 1 ]'
 tap Undo; sleep 3; ok "Undo takes it out" '! state | grep -q "\"title\":\"EEE250 file submission"'
-share 'We won 3-0 and CGPA 8.0 is needed'; shot 11-shared-no-date; ok "an odd message does no harm" 'adb shell pidof app.dayline >/dev/null && state | grep -q "\"tasks\""'; adb shell input keyevent HOME
+share 'We won 3-0 and CGPA 8.0 is needed'; shot 11-shared-no-date; ok "an odd message does no harm" 'adb shell pidof app.dayline >/dev/null && state | grep -q "\"tasks\""'; adb shell input keyevent HOME; adb shell svc power stayon false
 ok "the app asks for nothing that Google blocks" '! adb shell dumpsys package app.dayline | grep -qE "NOTIFICATION_LISTENER|ACCESSIBILITY_SERVICE|_SMS"'
 
 say "-- snooze"
