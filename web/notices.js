@@ -19,7 +19,7 @@ export function normal(t) {
 }
 const tidyTitle = t => {
   t = t.replace(/^\W*(?:\d{1,2}[.)]\s+)?/, '').replace(/^(?:(?:dear|hello|hi|hey|good (?:morning|evening|afternoon))\b[\w ]{0,14}?\b(?:all|everyone|students|guys|friends|class|sir)?[\s,.!:-]+|(?:guys|everyone|attention|notice|reminder|important|urgent|update|note|fyi|all)\b[\s,.!:-]+|(?:please|kindly|pls|plz)\s+(?:note(?: that)?|be informed(?: that)?)[\s,:-]+|(?:please|kindly|pls|plz)\s+)+/i, '');
-  t = t.replace(/\s*\b(?:is|are|will be|hai|hoga|hogi|has to be|to be)?\s*(?:scheduled|held|conducted|submitted|there|rakha|rakhi)?\s*(?:tak|hai|karna hai|karni hai|karwani hai|on|by|at|before|till|is|are|the|of|for|from|in|,|-|:|\.)*\s*$/i, '').trim();
+  t = t.replace(/\s*\b(?:is|are|will be|hai|hoga|hogi|has to be|to be)?\s*(?:scheduled|held|conducted|submitted|there|rakha|rakhi)?\s*(?:tak|hai|karna hai|karni hai|karwani hai|on|by|at|before|till|is|are|the|of|for|from|in|,|-|:|\.|\?|!)*\s*$/i, '').trim();
   if (t.length > 80) t = t.slice(0, 78).replace(/\s+\S*$/, '') + '…';
   return t ? t[0].toUpperCase() + t.slice(1) : '';
 };

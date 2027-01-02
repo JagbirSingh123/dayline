@@ -328,11 +328,11 @@ function quick(pre = '') {
       out.replaceChildren(...[chips([['task', 'Task'], ['event', 'Event'], ['alarm', 'Alarm'], ['note', 'Note']], p.kind, k => { kind = k; show(); }),
         text.trim() ? h('div.ans', null, h('div.b', null, p.title || '…'), h('div.sub.sm', null, p.kind === 'note' ? 'Note' : [p.date ? C.relDay(p.date, T) : p.kind === 'alarm' && p.time ? (p.time > C.hm(now()) ? 'Today' : 'Tomorrow') : 'No date', p.time ? C.fmt(p.time) + (p.end ? ` to ${C.fmt(p.end)}` : '') : '', p.exam && p.kind === 'task' ? 'exam' : '', p.kind === 'event' ? 'Google Calendar' : ''].filter(Boolean).join(', '))) : [h('div.sub.sm.mt', null, 'Tap the mic and say it: “I have a quiz on Monday at 10”. Or ask: “When am I free tomorrow?”'), N.clip ? h('div.chips.mt', null, h('button.chip', { onclick: paste }, 'Paste a message')) : null],
         text.trim() && p.kind !== 'note' ? h('div.chips.mt', null, [['Today', T], ['Tomorrow', C.addDays(T, 1)], [C.DOW[C.dow(C.addDays(T, 7))].slice(0, 3) + ' next week', C.addDays(T, 7)]].map(([n, d]) => h('button.chip', { cls: p.date === d ? 'on' : '', onclick: () => { over.date = d; show(); } }, n))) : null,
-        h('div.btns', null, h('button.btn', { onclick: save, disabled: !text.trim() }, p.kind === 'event' ? 'Next' : 'Save'))].filter(Boolean));
+        h('div.btns', null, h('button.btn', { onclick: save, disabled: !text.trim() }, p.kind === 'event' ? 'Next' : 'Save'))].flat().filter(Boolean));
     };
     /** A message instead of a short line: read it as one. true when it was taken. */
     const message = t => { if (!t || !(/\n/.test(t.trim()) || t.length > 60 || /^\[\d/.test(t)) || !shareIn(t)) return false; me.drop(); return true; };
-    const paste = () => { const t = N.clip().trim(); if (!t) return toast('Nothing is copied yet'); if (shareIn(t)) return me.drop(); text = t.replace(/\s+/g, ' ').slice(0, 300); i.value = text; show(); toast('No date found. Add one, then save.'); };
+    const paste = () => { const t = N.clip().trim(); if (!t) return toast('Nothing is copied yet'); if (shareIn(t)) return me.drop(); text = t.replace(/\s+/g, ' ').slice(0, 300); i.value = text; show(); };
     i.addEventListener('beforeinput', e => { if (/^insert(FromPaste|Text|ReplacementText)$/.test(e.inputType) && message(e.data ?? e.dataTransfer?.getData('text/plain'))) e.preventDefault(); });
     i.addEventListener('input', () => { if (added) toast('Taken out again. Save to add it.'); unadd(); text = i.value; over = {}; show(); }); i.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
     heard = t => { clearTimeout(timer); kind = null; added = false; text = t; i.value = t; over = {}; show(); if (said) N.speak(said); else auto(); };
@@ -342,7 +342,7 @@ function quick(pre = '') {
 }
 
 /** Text that another app handed over. With no date in it, it goes into the add box to be completed. */
-function fromShare() { const t = (N.shared?.() || '').trim(); if (!t) return false; for (const x of [...stack]) x.drop(); if (!shareIn(t)) { quick(t.replace(/\s+/g, ' ').slice(0, 300)); toast('No date found. Add one, then save.'); } return true; }
+function fromShare() { const t = (N.shared?.() || '').trim(); if (!t) return false; for (const x of [...stack]) x.drop(); if (!shareIn(t)) { quick(t.replace(/\s+/g, ' ').slice(0, 300)); } return true; }
 
 /* ---------- settings, setup ---------- */
 const NEED = [['notif', 'Notifications', 'For the alarm screen and reminders'], ['full', 'Show over the lock screen', 'So the alarm opens by itself'], ['battery', 'Run without battery limits', 'So Samsung never puts the alarm to sleep'], ['cal', 'Calendar', 'To show and add Google Calendar events'], ['install', 'Install its own updates', 'Only updates signed for this app are accepted']];
